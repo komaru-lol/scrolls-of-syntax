@@ -1,0 +1,24 @@
+# dependencies
+node_modules/
+
+# the WebAssembly C++ toolchain, copied from @gameguild/emception-toolchain
+# by `npm run postinstall` — ~110 MB, regenerated on install
+public/cdn/
+
+# build output
+dist/
+*.tsbuildinfo
+
+# verification output
+curriculum-report.json
+
+# editors and OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# logs
+npm-debug.log*
+yarn-error.log*
+*.local

@@ -1,0 +1,44 @@
+{
+  "name": "scrolls-of-syntax",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Scrolls of Syntax \u2014 a gamified, browser-native C++ learning adventure built on the learncpp.com curriculum.",
+  "scripts": {
+    "postinstall": "node scripts/sync-toolchain.mjs",
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "lint": "tsc -b --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "verify:toolchain": "node scripts/verify-toolchain.mjs",
+    "verify:curriculum": "node scripts/verify-curriculum.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@codemirror/commands": "^6.8.1",
+    "@codemirror/lang-cpp": "^6.0.2",
+    "@codemirror/language": "^6.11.0",
+    "@codemirror/state": "^6.5.2",
+    "@codemirror/view": "^6.36.4",
+    "@gameguild/emception-browser": "4.5.2",
+    "@lezer/highlight": "^1.2.1",
+    "emception": "4.5.2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zustand": "^5.0.3"
+  },
+  "devDependencies": {
+    "@gameguild/emception-toolchain": "4.5.2",
+    "@tailwindcss/vite": "^4.1.4",
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.0",
+    "tailwindcss": "^4.1.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.2.6",
+    "vitest": "^5.1.2"
+  }
+}
