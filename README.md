@@ -48,6 +48,15 @@ npm i -D playwright && npx playwright install chromium
 
 Run them with `npm run dev` already serving in another terminal.
 
+### Continuous integration
+
+`.github/workflows/ci.yml` runs the typecheck, the unit tests and the production build on
+every push and pull request. It sets `SKIP_TOOLCHAIN_SYNC=1`, which tells `postinstall` not
+to copy the toolchain payload: nothing in those three steps reads `public/cdn/` — only a
+browser actually compiling C++ does — so CI saves ~110 MB of copying. The `verify:*` scripts
+are not part of it; they need a real browser and the full payload, and `verify:curriculum`
+takes around 25 minutes.
+
 ### Deploying
 
 `npm run build` produces a fully static site. The only requirement is that the host sends
@@ -106,7 +115,8 @@ your code ──► harness appended ──► clang -cc1 ──► wasm-ld ─�
 
 **The toolchain.** [`emception`](https://www.npmjs.com/package/emception) packages clang,
 wasm-ld, wasm-opt and a libc++/libc sysroot as WebAssembly. `npm run postinstall` copies the
-~110 MB payload into `public/cdn/`, which is git-ignored and regenerated on every install.
+~110 MB payload into `public/cdn/`, which is git-ignored and regenerated on every install
+(set `SKIP_TOOLCHAIN_SYNC=1` to skip it when you only need to typecheck, test or build).
 `src/engine/compiler.ts` owns a single worker, serialises every request through a queue, and
 exposes a status stream the UI subscribes to.
 

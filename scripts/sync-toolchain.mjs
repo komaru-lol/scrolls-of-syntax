@@ -6,6 +6,10 @@
  *
  * The payload is ~110 MB, which is why it is NOT committed to git. Running
  * `npm install` (or `npm run postinstall`) regenerates it.
+ *
+ * Set SKIP_TOOLCHAIN_SYNC=1 to skip the copy. Typechecking, the unit tests and
+ * `vite build` never read `public/cdn` -- only a browser actually compiling C++
+ * does -- so CI jobs that do not boot the compiler can save the copy entirely.
  */
 import { cp, mkdir, rm, stat, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -42,6 +46,11 @@ async function dirSize(dir) {
     else total += (await stat(full)).size;
   }
   return total;
+}
+
+if (process.env.SKIP_TOOLCHAIN_SYNC === '1') {
+  console.log('[sync-toolchain] SKIP_TOOLCHAIN_SYNC=1 -- not copying the toolchain payload.');
+  process.exit(0);
 }
 
 const source = resolveToolchainCdn();
