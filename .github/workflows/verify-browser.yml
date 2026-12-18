@@ -1,0 +1,97 @@
+# Drives a real headless Chromium against the dev server to prove the parts
+# `ci.yml` cannot: that the WebAssembly C++ toolchain actually boots, compiles
+# and runs, and that every mission in the curriculum is solvable exactly as
+# written.
+#
+# Deliberately NOT on push or pull_request: it downloads a browser, copies the
+# ~110 MB toolchain payload, and the full curriculum sweep compiles 67 C++
+# programs, which takes roughly half an hour.
+name: Verify in browser
+
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: What to verify
+        type: choice
+        required: true
+        default: toolchain
+        options:
+          - toolchain          # ~5 minutes: boot the compiler and smoke-test it
+          - curriculum         # ~30 minutes: compile every reference solution
+          - both
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: ${{ inputs.scope }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # No SKIP_TOOLCHAIN_SYNC here: unlike ci.yml, this job needs the real
+      # toolchain payload in public/cdn, because a browser will compile with it.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Confirm the toolchain payload was copied
+        run: |
+          test -f public/cdn/manifest.json \
+            || { echo '::error::public/cdn/manifest.json missing — postinstall did not run'; exit 1; }
+          echo "payload: $(du -sh public/cdn | cut -f1)"
+
+      # --no-save keeps playwright out of package.json and the lockfile: it is
+      # deliberately not a project dependency, because it downloads a browser.
+      - name: Install Playwright and Chromium
+        run: |
+          npm i --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Start the dev server
+        run: |
+          npm run dev > /tmp/dev-server.log 2>&1 &
+          echo $! > /tmp/dev-server.pid
+          for i in $(seq 1 60); do
+            # -s without -S: a failed poll is expected, and should stay quiet.
+            if curl -fs -o /dev/null http://localhost:5173/; then
+              echo "dev server up after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo '::error::dev server did not come up on port 5173'
+          cat /tmp/dev-server.log
+          exit 1
+
+      - name: Smoke-test the toolchain
+        if: inputs.scope == 'toolchain' || inputs.scope == 'both'
+        run: npm run verify:toolchain
+
+      - name: Verify every reference solution
+        if: inputs.scope == 'curriculum' || inputs.scope == 'both'
+        run: npm run verify:curriculum
+
+      - name: Upload the curriculum report
+        if: always() && (inputs.scope == 'curriculum' || inputs.scope == 'both')
+        uses: actions/upload-artifact@v4
+        with:
+          name: curriculum-report
+          path: curriculum-report.json
+          if-no-files-found: warn
+
+      - name: Dev server log
+        if: failure()
+        run: cat /tmp/dev-server.log
+
+      - name: Stop the dev server
+        if: always()
+        run: kill "$(cat /tmp/dev-server.pid)" 2>/dev/null || true

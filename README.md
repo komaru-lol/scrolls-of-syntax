@@ -51,11 +51,17 @@ Run them with `npm run dev` already serving in another terminal.
 ### Continuous integration
 
 `.github/workflows/ci.yml` runs the typecheck, the unit tests and the production build on
-every pull request and on every push to `main`. It sets `SKIP_TOOLCHAIN_SYNC=1`, which tells `postinstall` not
-to copy the toolchain payload: nothing in those three steps reads `public/cdn/` — only a
+every pull request and on every push to `main`. It sets `SKIP_TOOLCHAIN_SYNC=1`, which tells
+`postinstall` not to copy the toolchain payload: nothing in those three steps reads `public/cdn/` — only a
 browser actually compiling C++ does — so CI saves ~110 MB of copying. The `verify:*` scripts
 are not part of it; they need a real browser and the full payload, and `verify:curriculum`
-takes around 25 minutes.
+takes around 25 minutes. They live in `.github/workflows/verify-browser.yml` instead, which
+is manual (`workflow_dispatch`) and takes a `scope` of `toolchain`, `curriculum` or `both`.
+It installs Playwright with `--no-save`, keeps the toolchain payload, starts the dev server,
+and uploads `curriculum-report.json` as a run artifact.
+
+Note that Vite's file watcher will reload the page if you edit anything under the project
+root while a `verify:*` script is running, which kills it mid-run. Let it finish.
 
 ### Deploying
 
