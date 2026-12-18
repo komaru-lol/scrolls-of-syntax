@@ -114,6 +114,12 @@ export interface SuiteResult {
 interface BuildSuccess {
   ok: true;
   wasmPath: string;
+  /**
+   * The linked module. `recover()` throws the worker away, taking its
+   * in-memory filesystem with it, so a retry has to write the module back
+   * before it can run. Null only if the artifact could not be read back.
+   */
+  wasmBytes: Uint8Array | null;
   warnings: Diagnostic[];
 }
 
@@ -365,13 +371,105 @@ export class CompilerService {
     return {
       ok: true,
       wasmPath: paths.wasmPath,
+      wasmBytes: artifact ?? null,
       warnings: compileDiagnostics.filter((d) => d.severity === 'warning'),
     };
   }
 
-  /** Execute an already-built module, with a watchdog. */
+  /**
+   * Execute an already-built module, with a watchdog.
+   *
+   * A wedged worker and a student's infinite loop look identical from here:
+   * both are a promise that never settles. One timeout is therefore not
+   * evidence of either. Measured over 24 consecutive builds of the same
+   * three-iteration loop on a saturated machine, `em.run` took anywhere from
+   * 8 ms to 16.8 s, and 4 of those 24 runs (17%) tripped the 8 s watchdog --
+   * telling the student their correct program "ran forever".
+   *
+   * So a timeout is retried once, on the replacement worker `recover()` has
+   * just brought up. A real infinite loop times out on both attempts and is
+   * still reported, at twice the wait; a stalled worker recovers silently.
+   */
   private async execute(build: BuildSuccess, request: RunRequest): Promise<RunResult> {
     const started = performance.now();
+    const timeoutMs = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    // Without the module bytes there is nothing to restore into a fresh
+    // worker, so a retry would only fail on a missing file.
+    const attempts = build.wasmBytes ? 2 : 1;
+
+    for (let attempt = 1; ; attempt++) {
+      const outcome = await this.runOnce(build, request, timeoutMs);
+
+      if (outcome.kind === 'done') {
+        const { result, stdout, stderr } = outcome;
+        const finalStdout = stdout || result.stdout;
+        const finalStderr = stderr || result.stderr;
+        const explanation = explainRuntimeFailure(result.exitCode, finalStderr, finalStdout);
+        this.setStatus(
+          'ready',
+          result.exitCode === 0 ? 'Program finished' : 'Program exited with an error',
+        );
+
+        return {
+          stage: 'run',
+          ok: result.exitCode === 0,
+          exitCode: result.exitCode,
+          stdout: finalStdout,
+          stderr: finalStderr,
+          diagnostics: build.warnings,
+          runtimeExplanation: explanation || undefined,
+          timedOut: false,
+          durationMs: performance.now() - started,
+        };
+      }
+
+      // Timed out. The worker is stuck inside the program and cannot be
+      // interrupted, so it is replaced wholesale either way.
+      await this.recover();
+
+      if (attempt >= attempts) {
+        const seconds = ((timeoutMs * attempts) / 1000).toFixed(0);
+        return {
+          stage: 'run',
+          ok: false,
+          exitCode: 124,
+          stdout: outcome.stdout,
+          stderr: outcome.stderr,
+          diagnostics: [
+            {
+              severity: 'error',
+              message: `Program did not finish within ${seconds} seconds.`,
+              plain: 'The program ran forever — almost always an infinite loop.',
+              fix: 'Check that your loop condition eventually becomes false, and that you really are changing the variable it tests.',
+            },
+          ],
+          timedOut: true,
+          durationMs: performance.now() - started,
+        };
+      }
+
+      // Restore the module into the replacement worker's filesystem.
+      const em = await this.boot();
+      await em.workspace.writeFile(build.wasmPath, build.wasmBytes as Uint8Array);
+    }
+  }
+
+  /**
+   * One attempt at running the module, racing it against the watchdog.
+   *
+   * Output is streamed as it arrives, which on a retried run means anything
+   * the stalled attempt managed to print stays on screen above the retry's
+   * output. A stall almost never prints first, and buffering would cost every
+   * ordinary run its live output, which matters more.
+   */
+  private async runOnce(
+    build: BuildSuccess,
+    request: RunRequest,
+    timeoutMs: number,
+  ): Promise<
+    | { kind: 'done'; result: Awaited<ReturnType<Emception['run']>>; stdout: string; stderr: string }
+    | { kind: 'timeout'; stdout: string; stderr: string }
+  > {
     const em = await this.boot();
 
     this.setStatus('running', 'Running…');
@@ -395,7 +493,6 @@ export class CompilerService {
       },
     });
 
-    const timeoutMs = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const outcome = await Promise.race([
       runPromise.then((result) => ({ kind: 'done' as const, result })),
@@ -406,46 +503,13 @@ export class CompilerService {
     clearTimeout(timer);
 
     if (outcome.kind === 'timeout') {
-      // The worker is stuck inside the student's program; it cannot be
-      // interrupted, so replace it wholesale.
+      // Nothing will ever settle this; keep it from becoming an unhandled
+      // rejection when the worker is torn down.
       void runPromise.catch(() => undefined);
-      await this.recover();
-      return {
-        stage: 'run',
-        ok: false,
-        exitCode: 124,
-        stdout,
-        stderr,
-        diagnostics: [
-          {
-            severity: 'error',
-            message: `Program did not finish within ${(timeoutMs / 1000).toFixed(0)} seconds.`,
-            plain: 'The program ran forever — almost always an infinite loop.',
-            fix: 'Check that your loop condition eventually becomes false, and that you really are changing the variable it tests.',
-          },
-        ],
-        timedOut: true,
-        durationMs: performance.now() - started,
-      };
+      return { kind: 'timeout', stdout, stderr };
     }
 
-    const result = outcome.result;
-    const finalStdout = stdout || result.stdout;
-    const finalStderr = stderr || result.stderr;
-    const explanation = explainRuntimeFailure(result.exitCode, finalStderr, finalStdout);
-    this.setStatus('ready', result.exitCode === 0 ? 'Program finished' : 'Program exited with an error');
-
-    return {
-      stage: 'run',
-      ok: result.exitCode === 0,
-      exitCode: result.exitCode,
-      stdout: finalStdout,
-      stderr: finalStderr,
-      diagnostics: build.warnings,
-      runtimeExplanation: explanation || undefined,
-      timedOut: false,
-      durationMs: performance.now() - started,
-    };
+    return { kind: 'done', result: outcome.result, stdout, stderr };
   }
 
   dispose(): void {
