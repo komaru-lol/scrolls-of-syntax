@@ -51,7 +51,7 @@ Run them with `npm run dev` already serving in another terminal.
 ### Continuous integration
 
 `.github/workflows/ci.yml` runs the typecheck, the unit tests and the production build on
-every push and pull request. It sets `SKIP_TOOLCHAIN_SYNC=1`, which tells `postinstall` not
+every pull request and on every push to `main`. It sets `SKIP_TOOLCHAIN_SYNC=1`, which tells `postinstall` not
 to copy the toolchain payload: nothing in those three steps reads `public/cdn/` — only a
 browser actually compiling C++ does — so CI saves ~110 MB of copying. The `verify:*` scripts
 are not part of it; they need a real browser and the full payload, and `verify:curriculum`

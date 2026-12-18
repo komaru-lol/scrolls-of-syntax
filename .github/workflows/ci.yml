@@ -1,8 +1,11 @@
 name: CI
 
+# Pushes to a branch with an open pull request are covered by `pull_request`,
+# so `push` is scoped to the default branch: otherwise every commit on a PR
+# branch runs this job twice, on the same code.
 on:
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
