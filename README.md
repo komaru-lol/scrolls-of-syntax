@@ -1,1 +1,221 @@
-# Learn-Cpp--Game
+# ✦ Scrolls of Syntax
+
+**A gamified, story-driven C++ course that compiles and runs real C++ in your browser.**
+
+Scrolls of Syntax teaches C++ from absolute zero to intermediate, following the
+[learncpp.com](https://www.learncpp.com/) chapter sequence. Every chapter becomes a *Zone*
+aboard the archive ship *Theseus*; every lesson becomes a short mission. Missions alternate
+between **Concept Checks** (multiple choice, multi-select and fill-in-the-blank, with an
+explanation for every answer) and **Code Challenges**, where you write C++ in an embedded
+editor and it is compiled by a real **clang** — in a Web Worker, on your machine, with no
+server anywhere.
+
+- **133 missions** across **20 zones** — 67 of them hands-on code challenges
+- **Real compilation**: clang + wasm-ld + libc++ running as WebAssembly, offline after the
+  first load
+- **Plain-language errors**: compiler diagnostics are translated into something a beginner
+  can act on, with the raw message one click away
+- **Progression**: XP, 21 ranks, Code Crystals, zone badges and achievements, all saved in
+  `localStorage`
+
+---
+
+## Quick start
+
+```bash
+npm install        # also copies the ~110 MB WebAssembly toolchain into public/cdn
+npm run dev        # http://localhost:5173
+```
+
+That is the whole setup. There is no backend, no database and no API key.
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Dev server with hot reload, on port 5173 |
+| `npm run build` | Type-check and produce a static bundle in `dist/` |
+| `npm run preview` | Serve the production build on port 4173 |
+| `npm test` | Unit tests (Vitest) — engine, state, markdown and curriculum integrity |
+| `npm run typecheck` | `tsc --noEmit` |
+| `npm run verify:toolchain` | Boot the in-browser compiler and smoke-test it end to end |
+| `npm run verify:curriculum` | Compile and run **every** reference solution against its own tests |
+
+The two `verify:*` scripts drive a real browser and need Playwright, which is deliberately
+not a project dependency because it downloads a browser:
+
+```bash
+npm i -D playwright && npx playwright install chromium
+```
+
+Run them with `npm run dev` already serving in another terminal.
+
+### Continuous integration
+
+`.github/workflows/ci.yml` runs the typecheck, the unit tests and the production build on
+every pull request and on every push to `main`. It sets `SKIP_TOOLCHAIN_SYNC=1`, which tells
+`postinstall` not to copy the toolchain payload: nothing in those three steps reads `public/cdn/` — only a
+browser actually compiling C++ does — so CI saves ~110 MB of copying. The `verify:*` scripts
+are not part of it; they need a real browser and the full payload, and `verify:curriculum`
+takes around 25 minutes. They live in `.github/workflows/verify-browser.yml` instead, which
+is manual (`workflow_dispatch`) and takes a `scope` of `toolchain`, `curriculum` or `both`.
+It installs Playwright with `--no-save`, keeps the toolchain payload, starts the dev server,
+and uploads `curriculum-report.json` as a run artifact.
+
+Note that Vite's file watcher will reload the page if you edit anything under the project
+root while a `verify:*` script is running, which kills it mid-run. Let it finish.
+
+### Deploying
+
+`npm run build` produces a fully static site. The only requirement is that the host sends
+two headers, because the toolchain uses `SharedArrayBuffer`:
+
+```
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
+```
+
+and serves `public/cdn/**` **without** `Content-Encoding` (the `.tar.br` bundles carry their
+own Brotli framing — see `scripts/vite-plugin-toolchain.ts`, which does exactly this for the
+dev and preview servers).
+
+---
+
+## The curriculum
+
+Each zone maps to a learncpp chapter. Within a zone, missions unlock in order; a zone unlocks
+once the previous one is 70% complete.
+
+| learncpp chapter | Topic | Zone | Missions |
+|---|---|---|---|
+| Chapter 0 | Introduction / Getting Started | Dock Zero — The Cold Boot | 4 |
+| Chapter 1 | C++ Basics | Signal Bay | 8 |
+| Chapter 2 | Functions and Files | The Modular Foundry | 7 |
+| Chapter 3 | Debugging C++ Programs | Fault Line | 5 |
+| Chapter 4 | Fundamental Data Types | The Elemental Vault | 8 |
+| Chapter 5 | Constants and Strings | The Immutable Archive | 7 |
+| Chapter 6 | Operators | The Operator Forge | 6 |
+| Chapter 7 | Scope, Duration, and Linkage | The Warded Halls | 7 |
+| Chapter 8 | Control Flow | The Branching Catacombs | 9 |
+| Chapter 9 | Error Detection and Handling | The Quarantine Ward | 6 |
+| Chapter 10 | Type Conversion, Aliases and Deduction | The Transmutation Chamber | 7 |
+| Chapter 11 | Function Overloading and Templates | The Pattern Loom | 6 |
+| Chapter 12 | References and Pointers | The Mirror Deck | 8 |
+| Chapter 13 | Enums and Structs | The Constructs Yard | 7 |
+| Chapter 14 | Introduction to Classes | The Living Machines | 6 |
+| Chapter 15 | More on Classes | The Deep Workshop | 6 |
+| Chapter 16 | Dynamic Arrays: `std::vector` | The Expanding Hold | 6 |
+| Chapter 17 | `std::array` and C-style Arrays | The Fixed Lattice | 6 |
+| Chapter 18 | Iterators and Algorithms | The Algorithm Spire | 6 |
+| Chapter 19+ | Dynamic memory, operator overloading, inheritance, virtual functions, smart pointers, move semantics, `std::optional` | The Core Sanctum | 8 |
+
+---
+
+## How the browser compiler works
+
+This is the part worth understanding before changing anything.
+
+```
+your code ──► harness appended ──► clang -cc1 ──► wasm-ld ──► import audit ──► wasi-run
+              (src/engine/           (compile)     (link)      (undefined       (execute,
+               harness.ts)                                      symbols)         watchdog)
+```
+
+**The toolchain.** [`emception`](https://www.npmjs.com/package/emception) packages clang,
+wasm-ld, wasm-opt and a libc++/libc sysroot as WebAssembly. `npm run postinstall` copies the
+~110 MB payload into `public/cdn/`, which is git-ignored and regenerated on every install
+(set `SKIP_TOOLCHAIN_SYNC=1` to skip it when you only need to typecheck, test or build).
+`src/engine/compiler.ts` owns a single worker, serialises every request through a queue, and
+exposes a status stream the UI subscribes to.
+
+**The `_start` harness.** The toolchain links with `--entry=main`, so `wasi-run` calls `main`
+directly and nothing ever calls `exit()`. libc's `atexit` handlers therefore never run, and
+anything still sitting in `std::cout`'s buffer when `main` returns is silently lost —
+`std::cout << "Hi";` without a newline would print *nothing*. So the compiler appends a real
+WASI `_start` that calls your `main` through an asm-labelled declaration, flushes every
+stream, and exits with your return code. Your `main` is never renamed or rewritten, which
+keeps its implicit `return 0;` intact, and because the harness is *appended*, compiler
+diagnostics keep their original line numbers.
+
+**Compile once, run many.** A challenge's test cases differ only in stdin, so
+`compiler.runSuite()` builds the module once and executes it once per case. Compiling is by
+far the slow part.
+
+**The import audit.** The link must use `--allow-undefined`, because emscripten's libc
+genuinely imports helpers like `_abort_js` from JavaScript. The side effect is that a
+function you declared and forgot to define also links cleanly, then does nothing at run
+time. `src/engine/importAudit.ts` reads the produced module's import table and reports any
+name that is not implementation-reserved — including Itanium-mangled C++ names — as the
+missing definition it is.
+
+**The watchdog.** A runaway loop cannot be interrupted inside the worker, so a run that
+exceeds its timeout disposes the worker, boots a replacement, and reports exit code 124 with
+an explanation about loop conditions.
+
+**Plain-language diagnostics.** `src/engine/diagnostics.ts` parses clang's output into
+structured diagnostics and matches ~25 common beginner errors against rewrite rules, each
+with a concrete next step. The original compiler text is always one disclosure away, because
+learning to read it is part of the point.
+
+---
+
+## Project structure
+
+```
+src/
+  curriculum/          mission content as plain, type-checked data
+    types.ts           Zone / Mission / ConceptQuestion / CodeChallenge
+    zones/zoneNN.ts    one file per learncpp chapter
+    index.ts           ordered curriculum + id lookups
+  engine/              everything that touches the compiler
+    compiler.ts        worker lifecycle, queue, build + run pipeline, watchdog
+    harness.ts         the appended _start entry point
+    diagnostics.ts     clang / wasm-ld output → plain language
+    importAudit.ts     undefined-symbol detection from the wasm import table
+    grading.ts         output comparison, source rules, challenge grading
+  state/
+    gameStore.ts       zustand + persist: XP, crystals, missions, drafts, badges
+    progression.ts     rank thresholds and the XP award formula
+  components/          React UI
+  lib/markdown.ts      the briefing markdown subset + a small C++ highlighter
+scripts/
+  sync-toolchain.mjs       copies the WASM toolchain into public/cdn
+  vite-plugin-toolchain.ts serves /cdn/** with the right headers
+  verify-toolchain.mjs     end-to-end compiler smoke test
+  verify-curriculum.mjs    compiles every reference solution
+```
+
+### Adding a mission
+
+Mission content is data, so adding one needs no UI changes:
+
+1. Open the zone file in `src/curriculum/zones/`.
+2. Append a `Mission` to its `missions` array — `kind: 'concept'` with `questions`, or
+   `kind: 'code'` with a `challenge` (starter, solution, tests, optional source rules, hints).
+3. `npm test` checks the structure: unique ids, answerable questions, valid regular
+   expressions, and that the reference solution satisfies its own source rules while the
+   starter does not.
+4. `npm run verify:curriculum` proves the solution actually compiles and passes its tests.
+
+A `SourceRule` is how a mission insists on the technique it is teaching — "uses a
+range-based for loop", "no raw `delete`" — rather than accepting any program whose output
+happens to match. Patterns run against a copy of the source with comments and string bodies
+blanked out, so a keyword inside a comment never satisfies or violates a rule.
+
+---
+
+## Design notes
+
+- **Progress is local.** Everything lives in `localStorage` under
+  `scrolls-of-syntax:save-v1`. There is no account and nothing is uploaded.
+- **XP is earned, not farmed.** The award drops 10% per extra attempt and per hint revealed,
+  capped at 30% each and floored at 40% of the mission's value — persistence always pays.
+- **No media downloads.** The nebula, starfield, glow, shake and scan effects are CSS. The
+  only large asset is the compiler itself, and `prefers-reduced-motion` turns the animation
+  off.
+- **Accessibility.** The editor is a labelled text control, test results are disclosure
+  widgets, run outcomes are announced through an ARIA live region, and progress bars carry
+  `role="progressbar"` with real values.
+
+## Licence
+
+The curriculum text is original work written for this project. The chapter *sequence* follows
+learncpp.com, which is an excellent free tutorial and worth reading alongside this game.

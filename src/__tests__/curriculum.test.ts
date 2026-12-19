@@ -1,0 +1,200 @@
+import { describe, expect, it } from 'vitest';
+import { ALL_MISSIONS, CURRICULUM, missionIndex, zoneIndex } from '@/curriculum';
+import { checkSourceRules } from '@/engine/grading';
+import { mainTakesArguments } from '@/engine/harness';
+
+describe('curriculum structure', () => {
+  it('covers the learncpp chapter sequence in order', () => {
+    const chapters = CURRICULUM.map((zone) => zone.chapter);
+    expect(chapters[0]).toBe('Chapter 0');
+    expect(CURRICULUM).toHaveLength(20);
+    for (let i = 0; i < 19; i++) {
+      expect(chapters[i]).toBe(`Chapter ${i}`);
+    }
+    expect(chapters[19]).toMatch(/^Chapter 19/);
+  });
+
+  it('has unique zone ids and mission ids', () => {
+    const zoneIds = CURRICULUM.map((z) => z.id);
+    expect(new Set(zoneIds).size).toBe(zoneIds.length);
+
+    const missionIds = ALL_MISSIONS.map((m) => m.id);
+    expect(new Set(missionIds).size).toBe(missionIds.length);
+    expect(missionIndex.size).toBe(missionIds.length);
+    expect(zoneIndex.size).toBe(zoneIds.length);
+  });
+
+  it('has unique badge ids', () => {
+    const badgeIds = CURRICULUM.map((z) => z.badge.id);
+    expect(new Set(badgeIds).size).toBe(badgeIds.length);
+  });
+
+  it('gives every zone missions, a story, a badge and crystals', () => {
+    for (const zone of CURRICULUM) {
+      expect(zone.missions.length, zone.id).toBeGreaterThanOrEqual(4);
+      expect(zone.story.length, zone.id).toBeGreaterThan(20);
+      expect(zone.summary.length, zone.id).toBeGreaterThan(20);
+      expect(zone.crystals, zone.id).toBeGreaterThan(0);
+      expect(zone.badge.glyph.length, zone.id).toBeGreaterThan(0);
+    }
+  });
+
+  it('alternates concept checks and code challenges in every zone', () => {
+    for (const zone of CURRICULUM) {
+      const kinds = new Set(zone.missions.map((m) => m.kind));
+      expect(kinds.has('code'), `${zone.id} has no code challenge`).toBe(true);
+      expect(
+        kinds.has('concept') || kinds.has('briefing'),
+        `${zone.id} has no concept check`,
+      ).toBe(true);
+    }
+  });
+
+  it('gives every mission a briefing, a tagline and positive XP', () => {
+    for (const mission of ALL_MISSIONS) {
+      expect(mission.title.length, mission.id).toBeGreaterThan(0);
+      expect(mission.lesson.length, mission.id).toBeGreaterThan(0);
+      expect(mission.tagline.length, mission.id).toBeGreaterThan(0);
+      expect(mission.briefing.length, mission.id).toBeGreaterThan(100);
+      expect(mission.xp, mission.id).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('concept questions', () => {
+  const questions = ALL_MISSIONS.flatMap((m) => m.questions ?? []);
+
+  it('exist and have unique ids', () => {
+    expect(questions.length).toBeGreaterThan(100);
+    const ids = questions.map((q) => q.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('declare a reachable correct answer', () => {
+    for (const question of questions) {
+      expect(question.explanation.length, question.id).toBeGreaterThan(20);
+
+      if (question.kind === 'choice') {
+        expect(question.options, question.id).toBeDefined();
+        expect(question.options!.length, question.id).toBeGreaterThanOrEqual(2);
+        expect(question.answerIndex, question.id).toBeDefined();
+        expect(question.answerIndex!, question.id).toBeGreaterThanOrEqual(0);
+        expect(question.answerIndex!, question.id).toBeLessThan(question.options!.length);
+      } else if (question.kind === 'multi') {
+        expect(question.answerIndices?.length, question.id).toBeGreaterThan(0);
+        for (const index of question.answerIndices!) {
+          expect(index, question.id).toBeLessThan(question.options!.length);
+        }
+      } else {
+        expect(question.accepted?.length, question.id).toBeGreaterThan(0);
+        for (const accepted of question.accepted!) {
+          expect(accepted.trim().length, question.id).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+
+  it('has no duplicate options within a question', () => {
+    for (const question of questions) {
+      if (!question.options) continue;
+      expect(new Set(question.options).size, question.id).toBe(question.options.length);
+    }
+  });
+});
+
+describe('code challenges', () => {
+  const challenges = ALL_MISSIONS.filter((m) => m.kind === 'code');
+
+  it('all carry a starter, a solution, tests and hints', () => {
+    expect(challenges.length).toBeGreaterThan(50);
+    for (const mission of challenges) {
+      const challenge = mission.challenge!;
+      expect(challenge, mission.id).toBeDefined();
+      expect(challenge.starter.length, mission.id).toBeGreaterThan(10);
+      expect(challenge.solution.length, mission.id).toBeGreaterThan(20);
+      expect(challenge.tests.length, mission.id).toBeGreaterThanOrEqual(2);
+      expect(challenge.hints.length, mission.id).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it('every solution and starter defines main', () => {
+    for (const mission of challenges) {
+      expect(mission.challenge!.solution, mission.id).toMatch(/int\s+main\s*\(/);
+      expect(mission.challenge!.starter, mission.id).toMatch(/int\s+main\s*\(/);
+    }
+  });
+
+  it('declares mainTakesArgs consistently with the solution', () => {
+    for (const mission of challenges) {
+      const challenge = mission.challenge!;
+      expect(mainTakesArguments(challenge.solution), mission.id).toBe(
+        Boolean(challenge.mainTakesArgs),
+      );
+    }
+  });
+
+  it('gives every test a unique name within its challenge', () => {
+    for (const mission of challenges) {
+      const names = mission.challenge!.tests.map((t) => t.name);
+      expect(new Set(names).size, mission.id).toBe(names.length);
+    }
+  });
+
+  it('uses only valid regular expressions in source rules', () => {
+    for (const mission of challenges) {
+      for (const rule of mission.challenge!.sourceRules ?? []) {
+        expect(() => new RegExp(rule.pattern, rule.flags ?? 'm'), `${mission.id}: ${rule.pattern}`)
+          .not.toThrow();
+        expect(rule.violationMessage.length, mission.id).toBeGreaterThan(10);
+      }
+    }
+  });
+
+  it('has reference solutions that satisfy their own source rules', () => {
+    for (const mission of challenges) {
+      const challenge = mission.challenge!;
+      const outcomes = checkSourceRules(challenge.solution, challenge.sourceRules);
+      const failed = outcomes.filter((o) => !o.passed).map((o) => o.description);
+      expect(failed, `${mission.id} solution violates: ${failed.join(', ')}`).toEqual([]);
+    }
+  });
+
+  it('has starter code that does NOT already satisfy every rule', () => {
+    // A starter that passes every rule usually means the rule is vacuous.
+    for (const mission of challenges) {
+      const challenge = mission.challenge!;
+      if (!challenge.sourceRules?.length) continue;
+      const outcomes = checkSourceRules(challenge.starter, challenge.sourceRules);
+      expect(
+        outcomes.some((o) => !o.passed),
+        `${mission.id}: the starter already satisfies every source rule`,
+      ).toBe(true);
+    }
+  });
+
+  it('uses a valid regex for regex-matched expectations', () => {
+    for (const mission of challenges) {
+      for (const test of mission.challenge!.tests) {
+        if (test.match !== 'regex') continue;
+        expect(() => new RegExp(test.expected), `${mission.id}: ${test.name}`).not.toThrow();
+      }
+    }
+  });
+});
+
+describe('briefing markdown', () => {
+  it('has balanced code fences', () => {
+    for (const mission of ALL_MISSIONS) {
+      const fences = (mission.briefing.match(/^\s*```/gm) ?? []).length;
+      expect(fences % 2, `${mission.id} has an unclosed code fence`).toBe(0);
+    }
+  });
+
+  it('has balanced inline code backticks', () => {
+    for (const mission of ALL_MISSIONS) {
+      const outsideFences = mission.briefing.replace(/```[\s\S]*?```/g, '');
+      const ticks = (outsideFences.match(/`/g) ?? []).length;
+      expect(ticks % 2, `${mission.id} has an unmatched backtick`).toBe(0);
+    }
+  });
+});
