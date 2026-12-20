@@ -18,7 +18,9 @@ export type MissionKind =
   /** Timed, multi-phase fight that closes a zone. Hull integrity, no free hints. */
   | 'boss'
   /** Predict what a program prints, then watch the real compiler answer. */
-  | 'predict';
+  | 'predict'
+  /** Step through a running program's stack and heap, then answer for it. */
+  | 'memory';
 
 export type ConceptQuestionKind = 'choice' | 'fill' | 'multi';
 
@@ -96,6 +98,36 @@ export interface CodeChallenge {
   hints: string[];
   /** `int main(int argc, char** argv)` instead of `int main()`. */
   mainTakesArgs?: boolean;
+}
+
+/** One stop on a memory walk, tied to a snapshot the program emits. */
+export interface WalkStep {
+  /** Must match a `MV_SNAPSHOT` label in the walk's program, exactly. */
+  label: string;
+  /** What to notice in the diagram at this point. */
+  note: string;
+}
+
+/**
+ * A program whose stack and heap the player steps through.
+ *
+ * The diagram is not drawn from a description someone wrote — the program is
+ * instrumented (see `engine/memview.ts`) and reports its own addresses and
+ * values as it runs, so what is on screen is what actually happened. The walk
+ * ends in concept questions, because watching something is not the same as
+ * having understood it.
+ */
+export interface MemoryWalk {
+  /** What the walk is about, in a few words. */
+  subject: string;
+  /** One line of framing. */
+  premise: string;
+  /** The instrumented program. Verified by `verify:curriculum`. */
+  code: string;
+  /** One per snapshot, in order. */
+  steps: WalkStep[];
+  /** Answered after the last step. */
+  questions: ConceptQuestion[];
 }
 
 /**
@@ -194,6 +226,7 @@ export interface Mission {
   challenge?: CodeChallenge;
   boss?: BossFight;
   duel?: PredictionDuel;
+  walk?: MemoryWalk;
 }
 
 export interface Badge {

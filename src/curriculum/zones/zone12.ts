@@ -1009,5 +1009,191 @@ int main()
         ],
       },
     },
+    {
+      id: 'z12-walk',
+      title: 'Watch the Boxes',
+      lesson: 'Chapter 12 — memory walk',
+      kind: 'memory',
+      xp: 150,
+      tagline: 'Stop imagining where the values are. Look.',
+      briefing: `Almost everything that is hard about references and pointers is hard because you cannot see the thing you are reasoning about. People draw boxes and arrows on paper and then argue about whether the drawing was right.
+
+This mission draws them from the program itself. The code below is **instrumented** — the \`MV_\` lines are a small reporting vocabulary that makes it describe its own memory as it runs — and it is compiled and executed in your browser before the first box appears. Every address on screen is one the running program reported.
+
+### What to watch for
+
+Three questions, and the diagram answers all of them:
+
+- When you make a **reference**, how many boxes exist?
+- When you make a **pointer**, how many boxes exist, and what is in the new one?
+- When you pass a variable to a function **by value** and **by reference**, what does the function's frame look like?
+
+Step through it, then answer for what you saw. The addresses are long, so only the last digits are shown — that is enough to tell two boxes apart, which is the only thing you need them for.`,
+      objectives: [
+        'See that a reference has the same address as the thing it refers to',
+        'See that a pointer is a variable of its own, holding an address',
+        'Tell by-value from by-reference by looking at the called function\'s frame',
+      ],
+      walk: {
+        subject: 'References and pointers, as the program sees them',
+        premise: 'Nine snapshots from a running program. Every address is real.',
+        code: `#include <iostream>
+
+// Takes a copy. Whatever it does to \`cells\` cannot reach the caller.
+void byValue(int cells)
+{
+    MV_FRAME("byValue");
+    MV_WATCH(cells, "int");
+    MV_SNAPSHOT("By value: the function gets a box of its own");
+
+    cells = 1000;
+    MV_SNAPSHOT("Changing the copy changes nothing outside");
+
+    MV_DROP(cells);
+    MV_FRAME("main");
+}
+
+// Takes a reference. \`cells\` here is another name for the caller's variable.
+void byReference(int& cells)
+{
+    MV_FRAME("byReference");
+    MV_WATCH(cells, "int&");
+    MV_SNAPSHOT("By reference: same address as the caller's variable");
+
+    cells = 1000;
+    MV_SNAPSHOT("Changing it changes the caller's variable");
+
+    MV_DROP(cells);
+    MV_FRAME("main");
+}
+
+int main()
+{
+    MV_FRAME("main");
+
+    int reading { 42 };
+    MV_WATCH(reading, "int");
+    MV_SNAPSHOT("One variable, one box, one address");
+
+    int& alias { reading };
+    MV_WATCH(alias, "int&");
+    MV_SNAPSHOT("A reference is a second name, not a second box");
+
+    int* probe { &reading };
+    MV_WATCH(probe, "int*");
+    MV_SNAPSHOT("A pointer is a box of its own, holding an address");
+
+    *probe = 99;
+    MV_SNAPSHOT("Writing through the pointer");
+
+    byValue(reading);
+    byReference(reading);
+
+    MV_SNAPSHOT("Back in main, after both calls");
+
+    std::cout << reading << '\\n';
+
+    return 0;
+}
+`,
+        steps: [
+          {
+            label: 'One variable, one box, one address',
+            note: 'A single box holding 42, at an address the program chose. Nothing surprising yet — note the last few digits of that address, because the next step turns on them.',
+          },
+          {
+            label: 'A reference is a second name, not a second box',
+            note: '`alias` and `reading` are drawn as **one box with two names**, because the program reported the same address for both. A reference is not a variable that remembers another variable; it is a second label on the one that was already there.',
+          },
+          {
+            label: 'A pointer is a box of its own, holding an address',
+            note: 'Now there are two boxes. `probe` has its own address, and the value inside it *is* the address of `reading`. That is the whole difference: a reference has no box, a pointer has one, and what is in it is a number that happens to be somewhere to go.',
+          },
+          {
+            label: 'Writing through the pointer',
+            note: '`*probe = 99` never touched `probe`. It followed the address inside it and wrote there, so `reading` and `alias` both show 99 — the same box seen three ways.',
+          },
+          {
+            label: 'By value: the function gets a box of its own',
+            note: 'A second frame appears. `byValue`\u2019s `cells` has a **different address** from `main`\u2019s `reading`, which is what "a copy" means in concrete terms.',
+          },
+          {
+            label: 'Changing the copy changes nothing outside',
+            note: 'The copy is 1000; `reading` is still 99. Nothing was protected or prevented — the function simply never had the caller\u2019s box.',
+          },
+          {
+            label: 'By reference: same address as the caller\'s variable',
+            note: 'A different frame, and this time `cells` carries **the same address** as `main`\u2019s `reading`. The function is working on the caller\u2019s box, under a local name.',
+          },
+          {
+            label: 'Changing it changes the caller\'s variable',
+            note: 'One assignment, and every name on that address moves together. This is the reason a function that should not modify its argument takes it as `const T&` rather than `T&`.',
+          },
+          {
+            label: 'Back in main, after both calls',
+            note: 'Both called frames are gone. `reading` kept the 1000 that `byReference` wrote and ignored the 1000 that `byValue` wrote, because only one of them was ever writing here.',
+          },
+        ],
+        questions: [
+          {
+            id: 'z12-walk-q1',
+            kind: 'choice',
+            prompt: 'In the diagram, `alias` and `reading` were drawn as one box with two names. Why?',
+            options: [
+              'The program reported the same address for both',
+              'References are always drawn next to what they refer to',
+              '`alias` was optimised away before the program ran',
+              'A reference stores a copy of the value, so they looked the same',
+            ],
+            answerIndex: 0,
+            explanation:
+              'The diagram groups variables by the address the program reported, and nothing else. `alias` and `reading` shared an address, so they are the same object under two names. A reference is not stored anywhere of its own.',
+          },
+          {
+            id: 'z12-walk-q2',
+            kind: 'choice',
+            prompt: 'What was inside the `probe` box?',
+            options: [
+              'The address of `reading`',
+              'The value 42, copied from `reading`',
+              'Nothing — a pointer has no storage',
+              'The name `reading`',
+            ],
+            answerIndex: 0,
+            explanation:
+              'A pointer is an ordinary variable whose value happens to be an address. That is why `probe` had a box of its own at its own address, and why the diagram drew an arrow out of it.',
+          },
+          {
+            id: 'z12-walk-q3',
+            kind: 'choice',
+            prompt:
+              'How could you tell, from the diagram alone, that `byValue` could not change the caller\u2019s variable?',
+            options: [
+              'Its `cells` had a different address from `main`\u2019s `reading`',
+              'Its frame was drawn below `main`\u2019s',
+              'Its `cells` showed a different value from the start',
+              'Parameters are always read-only',
+            ],
+            answerIndex: 0,
+            explanation:
+              'Different address, different box. `byReference`\u2019s `cells` carried the same address as `reading`, and that is exactly why its assignment reached the caller and `byValue`\u2019s did not. Parameters are not read-only — `byValue` assigned to its own quite happily.',
+          },
+          {
+            id: 'z12-walk-q4',
+            kind: 'multi',
+            prompt: 'Which of these are true of a pointer but not of a reference?',
+            options: [
+              'It has an address of its own',
+              'It can be made to refer to something else later',
+              'It can be used to read the value it refers to',
+              'It can hold `nullptr`',
+            ],
+            answerIndices: [0, 1, 3],
+            explanation:
+              'A pointer is a variable: it has storage, it can be reassigned, and it can hold `nullptr` to mean "nowhere". A reference has none of those properties — it is bound once, to something that already exists. Both can be used to read the value, which is the one thing they have in common and the reason they get confused.',
+          },
+        ],
+      },
+    },
   ],
 };

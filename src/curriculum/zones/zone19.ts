@@ -1493,5 +1493,146 @@ int main()
         ],
       },
     },
+    {
+      id: 'z19-walk',
+      title: 'The Block and the Pointer',
+      lesson: 'Chapter 19 — memory walk',
+      kind: 'memory',
+      xp: 160,
+      tagline: 'A dangling pointer looks exactly like a working one. Here is the only difference.',
+      briefing: `\`delete\` is the one operation in C++ whose effect you genuinely cannot see from the code. The pointer afterwards looks identical to the pointer before — same variable, same value, no warning — and dereferencing it is undefined behaviour that very often appears to work, right up until it does not.
+
+This walk shows the thing the code hides. The program is instrumented to report its own stack and heap, and it is compiled and run in your browser before the first box appears, so the addresses are the ones it actually used.
+
+Watch the last two steps in particular. One pointer gets set to \`nullptr\` and one does not, and the diagram shows precisely what that is worth.
+
+Note what the freed block does **not** show: a value. Reading memory after \`delete\` is undefined behaviour, so the walk refuses to do it — it would be committing the exact mistake it is warning you about in order to illustrate it.`,
+      objectives: [
+        'See that `new` puts the value somewhere the pointer is not',
+        'See what `delete` changes and, more importantly, what it leaves alone',
+        'Say why setting a pointer to `nullptr` after `delete` is worth doing',
+      ],
+      walk: {
+        subject: 'What `new` and `delete` actually do',
+        premise: 'Six snapshots, one heap block, and two pointers that end up very different.',
+        code: `#include <iostream>
+
+int main()
+{
+    MV_FRAME("main");
+
+    int* cell { nullptr };
+    MV_WATCH(cell, "int*");
+    MV_SNAPSHOT("A pointer with nowhere to point");
+
+    cell = new int { 7 };
+    MV_NEW(cell, sizeof(int), "new int");
+    MV_SNAPSHOT("new builds the value somewhere else entirely");
+
+    *cell = 21;
+    MV_SNAPSHOT("The pointer is on the stack; the value never was");
+
+    int* second { cell };
+    MV_WATCH(second, "int*");
+    MV_SNAPSHOT("Two pointers, one block");
+
+    delete cell;
+    MV_DELETE(cell);
+    MV_SNAPSHOT("delete frees the block and leaves both pointers dangling");
+
+    cell = nullptr;
+    MV_SNAPSHOT("Only one of them was made safe");
+
+    std::cout << "block released\\n";
+
+    return 0;
+}
+`,
+        steps: [
+          {
+            label: 'A pointer with nowhere to point',
+            note: 'One box on the stack, holding `nullptr`. The heap is empty. `nullptr` is a real, checkable value meaning "deliberately nowhere" — quite different from a pointer that was never given one.',
+          },
+          {
+            label: 'new builds the value somewhere else entirely',
+            note: 'A block appears in the heap holding 7, and `cell` now holds its address. Look at how far apart the two addresses are: the stack and the heap are different regions, and `new` is how you put something in the second one.',
+          },
+          {
+            label: 'The pointer is on the stack; the value never was',
+            note: '`*cell = 21` changed the heap block and left `cell` untouched — same address as before. The arrow moved nothing; only what it points at changed.',
+          },
+          {
+            label: 'Two pointers, one block',
+            note: 'Copying a pointer copies the address, not the thing. Two boxes on the stack now hold the same number, and there is still exactly one block in the heap. Nothing is reference-counted; nothing knows how many pointers are watching.',
+          },
+          {
+            label: 'delete frees the block and leaves both pointers dangling',
+            note: 'The block is marked freed and its value is no longer shown — reading it now would be undefined behaviour. Note what did **not** change: both pointers still hold the old address. `delete` releases the block; it does nothing whatsoever to the variables pointing at it.',
+          },
+          {
+            label: 'Only one of them was made safe',
+            note: '`cell` is `nullptr` and can be checked. `second` still holds the dead address and looks, in every way the program can observe, exactly like a working pointer. That is why the advice is to null a pointer after deleting it — and why a second pointer to the same block makes that advice almost useless on its own. Ownership is what smart pointers are for.',
+          },
+        ],
+        questions: [
+          {
+            id: 'z19-walk-q1',
+            kind: 'choice',
+            prompt: 'After `delete cell;`, what had changed about the `cell` variable itself?',
+            options: [
+              'Nothing — it still held the same address',
+              'It was set to `nullptr` automatically',
+              'It was removed from the stack',
+              'Its value became undefined and the diagram showed it as empty',
+            ],
+            answerIndex: 0,
+            explanation:
+              '`delete` acts on the block, not the pointer. The variable was still sitting on the stack holding the same number it held before, which is exactly what makes a dangling pointer so hard to spot: nothing about it looks different.',
+          },
+          {
+            id: 'z19-walk-q2',
+            kind: 'choice',
+            prompt: 'Why did the diagram stop showing a value for the freed block?',
+            options: [
+              'Reading freed memory is undefined behaviour, so the walk does not do it',
+              'The memory was zeroed by `delete`',
+              'The block was removed from the heap entirely',
+              'The value is only hidden until the block is reused',
+            ],
+            answerIndex: 0,
+            explanation:
+              'The walk reports what the program can legally observe. After `delete`, reading through that pointer is undefined behaviour — so showing a value would mean performing the exact mistake the lesson is about. In a real program the old bytes are often still there, which is why dereferencing a dangling pointer so often appears to work.',
+          },
+          {
+            id: 'z19-walk-q3',
+            kind: 'choice',
+            prompt: 'After the final step, which pointer could be checked safely before use?',
+            options: [
+              '`cell`, because it was set to `nullptr`',
+              '`second`, because it was never deleted',
+              'Both, because the block was released cleanly',
+              'Neither — a pointer can never be checked',
+            ],
+            answerIndex: 0,
+            explanation:
+              '`if (cell != nullptr)` now tells you something true. The same test on `second` returns true and tells you nothing, because it holds a non-null address to a block that no longer exists. There is no way to ask a pointer whether what it points at is still alive.',
+          },
+          {
+            id: 'z19-walk-q4',
+            kind: 'multi',
+            prompt: 'What does this walk show about who owns the heap block?',
+            options: [
+              'Nothing in the program tracks how many pointers refer to the block',
+              '`delete` must be called exactly once, by whoever is responsible for it',
+              'Copying a pointer copies the address but creates no new block',
+              'The block is released automatically when the last pointer goes out of scope',
+            ],
+            answerIndices: [0, 1, 2],
+            explanation:
+              'A raw pointer carries no ownership information at all, and nothing is released automatically — that only happens with a smart pointer, which is the whole reason they exist. Calling `delete` twice on the same block is undefined behaviour, and never calling it is a leak, so exactly one owner has to be responsible.',
+          },
+        ],
+      },
+    },
   ],
 };

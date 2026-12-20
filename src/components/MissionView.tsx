@@ -7,6 +7,7 @@ import { ConceptCheck } from './ConceptCheck';
 import { CodeChallengeView } from './CodeChallengeView';
 import { BossFightView } from './BossFightView';
 import { PredictionDuelView } from './PredictionDuelView';
+import { MemoryWalkView } from './MemoryWalkView';
 
 export interface MissionViewProps {
   zone: Zone;
@@ -31,6 +32,7 @@ const KIND_LABEL: Record<Mission['kind'], string> = {
   briefing: 'Briefing',
   boss: 'Boss fight',
   predict: 'Prediction duel',
+  memory: 'Memory walk',
 };
 
 export function MissionView({
@@ -211,6 +213,15 @@ export function MissionView({
               duel={mission.duel}
               alreadySolved={alreadySolved}
               onFinished={handleDuelFinished}
+              onCompile={registerCompile}
+            />
+          ) : mission.kind === 'memory' && mission.walk ? (
+            <MemoryWalkView
+              key={mission.id}
+              missionId={mission.id}
+              walk={mission.walk}
+              alreadySolved={alreadySolved}
+              onSolved={handleSolved}
               onCompile={registerCompile}
             />
           ) : mission.kind === 'concept' && mission.questions ? (
