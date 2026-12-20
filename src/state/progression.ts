@@ -74,3 +74,105 @@ export function awardFor(baseXp: number, opts: { attempts: number; hintsUsed: nu
   const multiplier = Math.max(0.4, 1 - attemptPenalty - hintPenalty);
   return Math.max(5, Math.round(baseXp * multiplier));
 }
+
+/* ------------------------------------------------------------------ */
+/* Streaks and combos                                                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A streak counts consecutive missions cleared cleanly — first submission, no
+ * hints. Three in a row starts paying, and the multiplier is deliberately
+ * modest: it should make a good run feel good, not make an unlucky one feel
+ * like a loss.
+ */
+export const COMBO_TIERS: readonly { at: number; multiplier: number; label: string }[] = [
+  { at: 3, multiplier: 1.1, label: 'Warm' },
+  { at: 5, multiplier: 1.25, label: 'Locked in' },
+  { at: 8, multiplier: 1.5, label: 'Blazing' },
+  { at: 12, multiplier: 1.75, label: 'Ascendant' },
+] as const;
+
+/** The XP multiplier a streak of this length currently earns. */
+export function comboMultiplierFor(streak: number): number {
+  let multiplier = 1;
+  for (const tier of COMBO_TIERS) {
+    if (streak >= tier.at) multiplier = tier.multiplier;
+  }
+  return multiplier;
+}
+
+/** The name of the tier a streak has reached, or `null` below the first one. */
+export function comboLabelFor(streak: number): string | null {
+  let label: string | null = null;
+  for (const tier of COMBO_TIERS) {
+    if (streak >= tier.at) label = tier.label;
+  }
+  return label;
+}
+
+/** How many more clean clears until the multiplier goes up, or `null` at the top. */
+export function nextComboTier(streak: number): { at: number; multiplier: number } | null {
+  for (const tier of COMBO_TIERS) {
+    if (streak < tier.at) return { at: tier.at, multiplier: tier.multiplier };
+  }
+  return null;
+}
+
+/**
+ * A clean clear is one that needed no second submission and no hints. Only
+ * those extend a streak; anything else resets it to zero. Completing a mission
+ * that was already solved never touches the streak.
+ */
+export function extendsStreak(opts: { attempts: number; hintsUsed: number }): boolean {
+  return opts.attempts <= 1 && opts.hintsUsed <= 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Boss fights                                                          */
+/* ------------------------------------------------------------------ */
+
+export interface BossOutcome {
+  /** Hull points left when the last phase fell. */
+  hull: number;
+  /** Hull the fight started each run with. */
+  hullMax: number;
+  /** Wall-clock seconds spent in the fight, across restarts. */
+  elapsedSeconds: number;
+  /** The fight's target time. */
+  parSeconds: number;
+  /** How many times the hull ran out and the fight restarted. */
+  restarts: number;
+}
+
+export interface BossAward {
+  xp: number;
+  multiplier: number;
+  /** Cleared without losing a single hull point. */
+  flawless: boolean;
+  /** Cleared inside the target time. */
+  underPar: boolean;
+}
+
+/**
+ * A boss pays more than a mission of the same size, and the extras are for the
+ * two things the fight is actually testing: doing it without help (hull intact)
+ * and knowing it well enough not to grind (inside par). Restarting is penalised
+ * but never ruinous — the floor is 40%, the same floor ordinary missions have.
+ */
+export function bossAward(baseXp: number, outcome: BossOutcome): BossAward {
+  const flawless = outcome.hull >= outcome.hullMax;
+  const underPar = outcome.parSeconds > 0 && outcome.elapsedSeconds <= outcome.parSeconds;
+
+  const hullRatio = outcome.hullMax > 0 ? Math.max(0, outcome.hull) / outcome.hullMax : 0;
+  const hullBonus = 0.25 * hullRatio;
+  const parBonus = underPar ? 0.15 : 0;
+  const restartPenalty = Math.min(0.6, Math.max(0, outcome.restarts) * 0.2);
+
+  const multiplier = Math.max(0.4, 1 + hullBonus + parBonus - restartPenalty);
+  return {
+    xp: Math.max(10, Math.round(baseXp * multiplier)),
+    multiplier,
+    flawless,
+    underPar,
+  };
+}

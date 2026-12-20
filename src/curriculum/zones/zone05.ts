@@ -802,5 +802,193 @@ int main()
         },
       ],
     },
+    {
+      id: 'z05-boss',
+      title: 'The Shifting Ledger',
+      lesson: 'Chapter 5 — boss fight',
+      kind: 'boss',
+      xp: 210,
+      tagline: 'A ledger that can be edited is not a ledger. Make the compiler agree.',
+      briefing: `The Archive's promise is simple: some values do not change, and the compiler should be the one enforcing that — not a comment, and not your memory of what the value was for.
+
+This fight asks for both halves of Chapter 5. First a constant the compiler can evaluate before the program even runs, and then a string you can read without copying it.
+
+### How the fight works
+
+- Three points of **hull**. A failed submission costs one, and so does a hint.
+- Run the hull out and the fight restarts from the top — nothing you earned before it is lost, only the bonus.
+- Finish inside par for a time bonus. The clock cannot end the fight.
+
+A note on phase two: \`std::string_view\` is a window onto characters someone else owns. It is the right parameter type for a function that only *reads* a string, because it copies nothing — and the function below only reads.`,
+      objectives: [
+        'Declare a compile-time constant with `constexpr` instead of a macro',
+        'Read a whole line of input with `std::getline`',
+        'Take a read-only string parameter as `std::string_view`',
+      ],
+      boss: {
+        name: 'The Shifting Ledger',
+        threat: 'Values that were meant to be fixed, and a line of text nobody should have to copy.',
+        hull: 3,
+        parSeconds: 420,
+        victory:
+          'The ledger settles. Every constant in the Archive now refuses to be anything else, and ARCHON files the last scroll of the chapter without a single caveat.',
+        phases: [
+          {
+            name: 'Pin the constant',
+            brief:
+              'A scroll is always worth twelve crystals. Fix that number at compile time and report what a delivery is worth.',
+            challenge: {
+              starter: `#include <iostream>
+
+int main()
+{
+    // A scroll is worth 12 crystals, and that never changes.
+    // Declare it as a compile-time constant (not a #define, not a plain int),
+    // read a number of scrolls from stdin, and print:
+    //   Crystals <scrolls * 12>
+
+    return 0;
+}
+`,
+              solution: `#include <iostream>
+
+int main()
+{
+    constexpr int crystalsPerScroll { 12 };
+
+    int scrolls {};
+    std::cin >> scrolls;
+
+    std::cout << "Crystals " << scrolls * crystalsPerScroll << '\\n';
+
+    return 0;
+}
+`,
+              tests: [
+                {
+                  name: 'A delivery of five',
+                  stdin: '5',
+                  expected: 'Crystals 60',
+                  match: 'lines',
+                  failureHint: 'Five scrolls at twelve crystals each is 60.',
+                },
+                {
+                  name: 'An empty delivery',
+                  stdin: '0',
+                  expected: 'Crystals 0',
+                  match: 'lines',
+                  failureHint: 'Zero scrolls is still a valid delivery, and still a line of output.',
+                },
+              ],
+              sourceRules: [
+                {
+                  description: 'declares the rate as `constexpr`',
+                  pattern: 'constexpr\\s+int',
+                  mustMatch: true,
+                  violationMessage:
+                    'Use `constexpr int crystalsPerScroll { 12 };`. `constexpr` says the value is known while the program is being compiled, which is the strongest promise available.',
+                },
+                {
+                  description: 'does not use the preprocessor for a constant',
+                  pattern: '#define',
+                  mustMatch: false,
+                  violationMessage:
+                    'A `#define` has no type and obeys no scope — the preprocessor just pastes text. `constexpr` is the modern replacement.',
+                },
+              ],
+              hints: [
+                '`constexpr` goes before the type: `constexpr int crystalsPerScroll { 12 };`.',
+                'Only the scroll count comes from stdin — the rate is baked into the program.',
+                'Multiply in the output statement if you like; there is no need for a second variable.',
+              ],
+            },
+          },
+          {
+            name: 'A window, not a copy',
+            brief:
+              'One line of text arrives on stdin, spaces and all. Count the characters that are not spaces — in a function that borrows the string rather than copying it.',
+            challenge: {
+              starter: `#include <iostream>
+#include <string>
+
+int main()
+{
+    // Read an entire line from stdin, spaces included, and print:
+    //   Runes <number of characters that are not spaces>
+    //
+    // Count them in a function
+    //   std::size_t runeCount(std::string_view text)
+    // which borrows the characters instead of copying them.
+
+    return 0;
+}
+`,
+              solution: `#include <iostream>
+#include <string>
+#include <string_view>
+
+std::size_t runeCount(std::string_view text)
+{
+    std::size_t runes { 0 };
+    for (char letter : text)
+    {
+        if (letter != ' ') ++runes;
+    }
+    return runes;
+}
+
+int main()
+{
+    std::string line {};
+    std::getline(std::cin, line);
+
+    std::cout << "Runes " << runeCount(line) << '\\n';
+
+    return 0;
+}
+`,
+              tests: [
+                {
+                  name: 'A line with spaces in it',
+                  stdin: 'the silent archive',
+                  expected: 'Runes 16',
+                  match: 'lines',
+                  failureHint:
+                    '"the silent archive" has 18 characters, two of which are spaces. `std::cin >> word` would only ever see "the".',
+                },
+                {
+                  name: 'A single word',
+                  stdin: 'abc',
+                  expected: 'Runes 3',
+                  match: 'lines',
+                  failureHint: 'No spaces means every character counts.',
+                },
+              ],
+              sourceRules: [
+                {
+                  description: 'takes the text as a `std::string_view`',
+                  pattern: 'std::string_view',
+                  mustMatch: true,
+                  violationMessage:
+                    'The parameter should be `std::string_view`, and `<string_view>` has to be included. The function only reads the characters, so it has no reason to own them.',
+                },
+                {
+                  description: 'reads the whole line, spaces included',
+                  pattern: 'std::getline\\s*\\(',
+                  mustMatch: true,
+                  violationMessage:
+                    '`std::cin >> line` stops at the first space. Use `std::getline(std::cin, line);` to take the whole line.',
+                },
+              ],
+              hints: [
+                '`std::getline(std::cin, line);` fills a `std::string` with everything up to the newline.',
+                'A range-based for loop walks a `std::string_view` just like any other sequence: `for (char letter : text)`.',
+                "Compare against a space character with `letter != ' '` — single quotes, because it is one character.",
+              ],
+            },
+          },
+        ],
+      },
+    },
   ],
 };

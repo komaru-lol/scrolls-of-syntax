@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { CURRICULUM } from '@/curriculum';
 import { META_BADGES } from '@/state/gameStore';
-import { RANK_TITLES } from '@/state/progression';
+import { RANK_TITLES, type BossAward } from '@/state/progression';
 
 export interface Reward {
   xpAwarded: number;
@@ -9,6 +9,11 @@ export interface Reward {
   zoneCompleted: string | null;
   badgesEarned: string[];
   crystalsEarned: number;
+  /** The streak after this completion, when the caller tracked one. */
+  streak?: number;
+  comboMultiplier?: number;
+  /** Present only for a boss clear. */
+  award?: BossAward | null;
 }
 
 export interface RewardToastProps {
@@ -46,8 +51,29 @@ export function RewardToast({ reward, onDismiss }: RewardToastProps) {
 
           <div className="min-w-0 flex-1">
             <p className="font-display text-sm uppercase tracking-[0.16em] text-vital-200">
-              Mission complete · +{reward.xpAwarded} XP
+              {reward.award ? 'Boss down' : 'Mission complete'} · +{reward.xpAwarded} XP
             </p>
+
+            {(reward.award?.flawless || reward.award?.underPar) && (
+              <ul className="mt-1.5 flex flex-wrap gap-2">
+                {reward.award.flawless && (
+                  <li className="rounded-full border border-vital-500/40 bg-vital-500/10 px-2.5 py-0.5 font-mono text-[11px] text-vital-200">
+                    ⛨ Hull intact
+                  </li>
+                )}
+                {reward.award.underPar && (
+                  <li className="rounded-full border border-plasma-500/40 bg-plasma-500/10 px-2.5 py-0.5 font-mono text-[11px] text-plasma-200">
+                    ⧗ Inside par
+                  </li>
+                )}
+              </ul>
+            )}
+
+            {reward.comboMultiplier !== undefined && reward.comboMultiplier > 1 && (
+              <p className="mt-1 text-sm text-ember-200">
+                ×{reward.comboMultiplier} combo — {reward.streak} clean in a row
+              </p>
+            )}
 
             {reward.leveledUpTo !== null && (
               <p className="mt-1 text-sm text-plasma-200">

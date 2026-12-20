@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_MISSIONS, CURRICULUM, missionIndex, zoneIndex } from '@/curriculum';
+import { ALL_CHALLENGES, ALL_MISSIONS, CURRICULUM, missionIndex, zoneIndex } from '@/curriculum';
 import { checkSourceRules } from '@/engine/grading';
 import { mainTakesArguments } from '@/engine/harness';
 
@@ -103,31 +103,31 @@ describe('concept questions', () => {
 });
 
 describe('code challenges', () => {
-  const challenges = ALL_MISSIONS.filter((m) => m.kind === 'code');
+  const challenges = ALL_CHALLENGES;
 
   it('all carry a starter, a solution, tests and hints', () => {
     expect(challenges.length).toBeGreaterThan(50);
     for (const mission of challenges) {
-      const challenge = mission.challenge!;
-      expect(challenge, mission.id).toBeDefined();
-      expect(challenge.starter.length, mission.id).toBeGreaterThan(10);
-      expect(challenge.solution.length, mission.id).toBeGreaterThan(20);
-      expect(challenge.tests.length, mission.id).toBeGreaterThanOrEqual(2);
-      expect(challenge.hints.length, mission.id).toBeGreaterThanOrEqual(2);
+      const challenge = mission.challenge;
+      expect(challenge, mission.key).toBeDefined();
+      expect(challenge.starter.length, mission.key).toBeGreaterThan(10);
+      expect(challenge.solution.length, mission.key).toBeGreaterThan(20);
+      expect(challenge.tests.length, mission.key).toBeGreaterThanOrEqual(2);
+      expect(challenge.hints.length, mission.key).toBeGreaterThanOrEqual(2);
     }
   });
 
   it('every solution and starter defines main', () => {
     for (const mission of challenges) {
-      expect(mission.challenge!.solution, mission.id).toMatch(/int\s+main\s*\(/);
-      expect(mission.challenge!.starter, mission.id).toMatch(/int\s+main\s*\(/);
+      expect(mission.challenge.solution, mission.key).toMatch(/int\s+main\s*\(/);
+      expect(mission.challenge.starter, mission.key).toMatch(/int\s+main\s*\(/);
     }
   });
 
   it('declares mainTakesArgs consistently with the solution', () => {
     for (const mission of challenges) {
-      const challenge = mission.challenge!;
-      expect(mainTakesArguments(challenge.solution), mission.id).toBe(
+      const challenge = mission.challenge;
+      expect(mainTakesArguments(challenge.solution), mission.key).toBe(
         Boolean(challenge.mainTakesArgs),
       );
     }
@@ -135,48 +135,48 @@ describe('code challenges', () => {
 
   it('gives every test a unique name within its challenge', () => {
     for (const mission of challenges) {
-      const names = mission.challenge!.tests.map((t) => t.name);
-      expect(new Set(names).size, mission.id).toBe(names.length);
+      const names = mission.challenge.tests.map((t) => t.name);
+      expect(new Set(names).size, mission.key).toBe(names.length);
     }
   });
 
   it('uses only valid regular expressions in source rules', () => {
     for (const mission of challenges) {
-      for (const rule of mission.challenge!.sourceRules ?? []) {
-        expect(() => new RegExp(rule.pattern, rule.flags ?? 'm'), `${mission.id}: ${rule.pattern}`)
+      for (const rule of mission.challenge.sourceRules ?? []) {
+        expect(() => new RegExp(rule.pattern, rule.flags ?? 'm'), `${mission.key}: ${rule.pattern}`)
           .not.toThrow();
-        expect(rule.violationMessage.length, mission.id).toBeGreaterThan(10);
+        expect(rule.violationMessage.length, mission.key).toBeGreaterThan(10);
       }
     }
   });
 
   it('has reference solutions that satisfy their own source rules', () => {
     for (const mission of challenges) {
-      const challenge = mission.challenge!;
+      const challenge = mission.challenge;
       const outcomes = checkSourceRules(challenge.solution, challenge.sourceRules);
       const failed = outcomes.filter((o) => !o.passed).map((o) => o.description);
-      expect(failed, `${mission.id} solution violates: ${failed.join(', ')}`).toEqual([]);
+      expect(failed, `${mission.key} solution violates: ${failed.join(', ')}`).toEqual([]);
     }
   });
 
   it('has starter code that does NOT already satisfy every rule', () => {
     // A starter that passes every rule usually means the rule is vacuous.
     for (const mission of challenges) {
-      const challenge = mission.challenge!;
+      const challenge = mission.challenge;
       if (!challenge.sourceRules?.length) continue;
       const outcomes = checkSourceRules(challenge.starter, challenge.sourceRules);
       expect(
         outcomes.some((o) => !o.passed),
-        `${mission.id}: the starter already satisfies every source rule`,
+        `${mission.key}: the starter already satisfies every source rule`,
       ).toBe(true);
     }
   });
 
   it('uses a valid regex for regex-matched expectations', () => {
     for (const mission of challenges) {
-      for (const test of mission.challenge!.tests) {
+      for (const test of mission.challenge.tests) {
         if (test.match !== 'regex') continue;
-        expect(() => new RegExp(test.expected), `${mission.id}: ${test.name}`).not.toThrow();
+        expect(() => new RegExp(test.expected), `${mission.key}: ${test.name}`).not.toThrow();
       }
     }
   });
@@ -195,6 +195,66 @@ describe('briefing markdown', () => {
       const outsideFences = mission.briefing.replace(/```[\s\S]*?```/g, '');
       const ticks = (outsideFences.match(/`/g) ?? []).length;
       expect(ticks % 2, `${mission.id} has an unmatched backtick`).toBe(0);
+    }
+  });
+});
+
+describe('boss fights', () => {
+  const bosses = ALL_MISSIONS.filter((m) => m.kind === 'boss');
+
+  it('exist, and only on missions declared as boss fights', () => {
+    expect(bosses.length).toBeGreaterThan(0);
+    for (const mission of ALL_MISSIONS) {
+      expect(Boolean(mission.boss), mission.id).toBe(mission.kind === 'boss');
+    }
+  });
+
+  it('closes the zone it belongs to', () => {
+    for (const zone of CURRICULUM) {
+      const index = zone.missions.findIndex((m) => m.kind === 'boss');
+      if (index < 0) continue;
+      expect(index, `${zone.id}: the boss should be the last mission`).toBe(
+        zone.missions.length - 1,
+      );
+      expect(
+        zone.missions.filter((m) => m.kind === 'boss').length,
+        `${zone.id} has more than one boss`,
+      ).toBe(1);
+    }
+  });
+
+  it('is survivable and worth fighting', () => {
+    for (const mission of bosses) {
+      const boss = mission.boss!;
+      expect(boss.name.length, mission.id).toBeGreaterThan(0);
+      expect(boss.threat.length, mission.id).toBeGreaterThan(20);
+      expect(boss.victory.length, mission.id).toBeGreaterThan(20);
+      // A one-point hull would end the fight on a single typo.
+      expect(boss.hull, mission.id).toBeGreaterThanOrEqual(2);
+      expect(boss.parSeconds, mission.id).toBeGreaterThan(0);
+      expect(boss.phases.length, mission.id).toBeGreaterThanOrEqual(2);
+      // A boss should be worth more than the missions leading up to it.
+      expect(mission.xp, mission.id).toBeGreaterThan(120);
+    }
+  });
+
+  it('gives every phase a name and a brief', () => {
+    for (const mission of bosses) {
+      const names = mission.boss!.phases.map((p) => p.name);
+      expect(new Set(names).size, mission.id).toBe(names.length);
+      for (const phase of mission.boss!.phases) {
+        expect(phase.name.length, mission.id).toBeGreaterThan(0);
+        expect(phase.brief.length, mission.id).toBeGreaterThan(20);
+      }
+    }
+  });
+
+  it('warns the player what a hint costs', () => {
+    // Hull, and the fact that hints spend it, is the one mechanic that would
+    // feel unfair if it were a surprise.
+    for (const mission of bosses) {
+      expect(mission.briefing.toLowerCase(), mission.id).toContain('hull');
+      expect(mission.briefing.toLowerCase(), mission.id).toContain('hint');
     }
   });
 });

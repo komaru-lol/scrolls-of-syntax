@@ -14,7 +14,9 @@ export type MissionKind =
   /** Write real C++, compiled and executed in the browser. */
   | 'code'
   /** Pure narrative beat — no assessment, awards a small XP stipend. */
-  | 'briefing';
+  | 'briefing'
+  /** Timed, multi-phase fight that closes a zone. Hull integrity, no free hints. */
+  | 'boss';
 
 export type ConceptQuestionKind = 'choice' | 'fill' | 'multi';
 
@@ -94,6 +96,45 @@ export interface CodeChallenge {
   mainTakesArgs?: boolean;
 }
 
+/**
+ * One stage of a boss fight. Each stage is an ordinary code challenge, so the
+ * editor, the compiler pipeline and the grader are reused unchanged — what
+ * differs is the shell around them: a shared clock, hull integrity, and hints
+ * that cost something.
+ */
+export interface BossPhase {
+  /** Short in-fiction name, e.g. "Breach the lock". */
+  name: string;
+  /** What this stage demands, in one or two sentences. */
+  brief: string;
+  challenge: CodeChallenge;
+}
+
+/**
+ * The climax of a zone. A boss fight is deliberately the only place in the game
+ * where help has a price: every hint and every failed submission costs a point
+ * of hull, and running the hull down restarts the fight from phase one with the
+ * clock reset. Nothing is ever lost permanently — the cost is in the XP award,
+ * not in progress — but the stakes are visible while you are in it.
+ */
+export interface BossFight {
+  /** In-fiction name of the adversary, e.g. "The Null Sentinel". */
+  name: string;
+  /** One line of threat, shown under the name. */
+  threat: string;
+  /** Hull points the fight starts with. One is spent per failure or hint. */
+  hull: number;
+  /**
+   * Target time for the whole fight, in seconds. Finishing inside it pays an XP
+   * bonus; going over costs only the bonus. The clock never fails the fight,
+   * because a hard timer teaches speed, not C++.
+   */
+  parSeconds: number;
+  phases: BossPhase[];
+  /** Shown when the last phase falls. */
+  victory: string;
+}
+
 export interface Mission {
   id: string;
   title: string;
@@ -109,6 +150,7 @@ export interface Mission {
   objectives?: string[];
   questions?: ConceptQuestion[];
   challenge?: CodeChallenge;
+  boss?: BossFight;
 }
 
 export interface Badge {

@@ -518,5 +518,208 @@ int main()
         ],
       },
     },
+    {
+      id: 'z03-boss',
+      title: 'The Phantom Fault',
+      lesson: 'Chapter 3 — boss fight',
+      kind: 'boss',
+      xp: 200,
+      tagline: 'Both programs compile. Both programs are wrong. Find out why.',
+      briefing: `Every other fight in this game hands you an empty editor. This one hands you two programs that **already build without a single warning** — and both of them answer incorrectly.
+
+That is the whole lesson of Fault Line. The compiler checks that you wrote valid C++; it has no idea what you *meant*. A semantic error gets past it untouched, and the only way to find one is the process you practised in this zone: predict, run, compare, narrow.
+
+### How the fight works
+
+- Three points of **hull**. A failed submission costs one, and so does a hint.
+- Run the hull out and the fight restarts from the top — nothing you earned before it is lost, only the bonus.
+- Finish inside par for a time bonus. The clock cannot end the fight.
+
+### Before you change anything
+
+Run each program in your head first. Work out what it *should* print for the test input, then what it *will* print. The gap between those two answers is where the bug is, and it is almost always one character wide.`,
+      objectives: [
+        'Find a semantic error in code that compiles cleanly',
+        'Reason about a loop boundary before changing it',
+        'See how `&&` and `||` differ in a condition that must reject both ends of a range',
+      ],
+      boss: {
+        name: 'The Phantom Fault',
+        threat: 'Two clean builds. Two wrong answers. No error message anywhere.',
+        hull: 3,
+        parSeconds: 420,
+        victory:
+          'The conduit reads true. ARCHON notes that the fault was never in the compiler, and you notice that it sounds almost pleased.',
+        phases: [
+          {
+            name: 'The missing term',
+            brief:
+              'This program should print the sum of every whole number from 1 to n. It builds, it runs, and it is consistently a little too small.',
+            challenge: {
+              starter: `#include <iostream>
+
+int main()
+{
+    int n {};
+    std::cin >> n;
+
+    int total { 0 };
+    for (int i { 1 }; i < n; ++i)
+    {
+        total += i;
+    }
+
+    std::cout << "Sum " << total << '\\n';
+
+    return 0;
+}
+`,
+              solution: `#include <iostream>
+
+int main()
+{
+    int n {};
+    std::cin >> n;
+
+    int total { 0 };
+    for (int i { 1 }; i <= n; ++i)
+    {
+        total += i;
+    }
+
+    std::cout << "Sum " << total << '\\n';
+
+    return 0;
+}
+`,
+              tests: [
+                {
+                  name: 'Sum to 5',
+                  stdin: '5',
+                  expected: 'Sum 15',
+                  match: 'lines',
+                  failureHint:
+                    '1 + 2 + 3 + 4 + 5 is 15. Write out which values of `i` the loop actually visits.',
+                },
+                {
+                  name: 'Sum to 10',
+                  stdin: '10',
+                  expected: 'Sum 55',
+                  match: 'lines',
+                  failureHint: 'The shortfall is always exactly n — which tells you which term never arrives.',
+                },
+                {
+                  name: 'Sum to 1',
+                  stdin: '1',
+                  expected: 'Sum 1',
+                  match: 'lines',
+                  failureHint: 'With n of 1 the loop should run once, not zero times.',
+                },
+              ],
+              sourceRules: [
+                {
+                  description: 'the loop includes n itself',
+                  pattern: 'i\\s*<=\\s*n',
+                  mustMatch: true,
+                  violationMessage:
+                    '`i < n` stops one short. The sum is inclusive of n, so the condition has to be `i <= n`.',
+                },
+              ],
+              hints: [
+                'For n of 5, list the values `i` takes with `i < n`: 1, 2, 3, 4. What is missing?',
+                'The answer is always short by exactly n — the last term never gets added.',
+                '`<` becomes `<=`. That is the entire fix.',
+              ],
+            },
+          },
+          {
+            name: 'The condition that always agrees',
+            brief:
+              'Three readings arrive on stdin. A reading is in range when it is above 0 **and** below 100. This program calls everything fine.',
+            challenge: {
+              starter: `#include <iostream>
+
+bool inRange(int reading)
+{
+    return reading > 0 || reading < 100;
+}
+
+int main()
+{
+    int reading {};
+
+    for (int i { 0 }; i < 3; ++i)
+    {
+        std::cin >> reading;
+        std::cout << reading << (inRange(reading) ? " ok" : " fault") << '\\n';
+    }
+
+    return 0;
+}
+`,
+              solution: `#include <iostream>
+
+bool inRange(int reading)
+{
+    return reading > 0 && reading < 100;
+}
+
+int main()
+{
+    int reading {};
+
+    for (int i { 0 }; i < 3; ++i)
+    {
+        std::cin >> reading;
+        std::cout << reading << (inRange(reading) ? " ok" : " fault") << '\\n';
+    }
+
+    return 0;
+}
+`,
+              tests: [
+                {
+                  name: 'One good reading, two bad',
+                  stdin: '50 -3 120',
+                  expected: '50 ok\n-3 fault\n120 fault',
+                  match: 'lines',
+                  failureHint:
+                    'Try -3 by hand: is it greater than 0? Is it less than 100? What does `||` do with one true answer?',
+                },
+                {
+                  name: 'Both boundaries excluded',
+                  stdin: '0 100 99',
+                  expected: '0 fault\n100 fault\n99 ok',
+                  match: 'lines',
+                  failureHint:
+                    'The range is strictly between 0 and 100, so both 0 and 100 are faults and 99 is not.',
+                },
+              ],
+              sourceRules: [
+                {
+                  description: 'requires both halves of the range',
+                  pattern: '&&',
+                  mustMatch: true,
+                  violationMessage:
+                    'Both conditions have to hold at once, which is `&&`. With `||` a reading only has to satisfy one of them — and every integer satisfies at least one.',
+                },
+                {
+                  description: 'no longer accepts either half on its own',
+                  pattern: '\\|\\|',
+                  mustMatch: false,
+                  violationMessage:
+                    'There is still an `||` in the condition. Any number is either above 0 or below 100, so that test can never fail.',
+                },
+              ],
+              hints: [
+                'Work out `inRange(-3)` on paper: `-3 > 0` is false, `-3 < 100` is true. `false || true` is true.',
+                'Any integer at all satisfies one side or the other, which is why nothing is ever reported as a fault.',
+                'The fix is one operator, in one place, inside `inRange`.',
+              ],
+            },
+          },
+        ],
+      },
+    },
   ],
 };

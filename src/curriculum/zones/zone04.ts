@@ -858,5 +858,196 @@ int main()
         ],
       },
     },
+    {
+      id: 'z04-boss',
+      title: 'The Overflow Wraith',
+      lesson: 'Chapter 4 — boss fight',
+      kind: 'boss',
+      xp: 210,
+      tagline: 'It does not crash your program. It quietly hands you the wrong number.',
+      briefing: `The Vault's two most dangerous lessons are the ones where C++ answers confidently and wrongly.
+
+An \`int\` that runs past its maximum does not stop and does not warn at run time — it wraps around into negatives. A \`double\` that looks like \`0.3\` is very often \`0.30000000000000004\`, so \`==\` says no when every human in the room says yes.
+
+### How the fight works
+
+- Three points of **hull**. A failed submission costs one, and so does a hint.
+- Run the hull out and the fight restarts from the top — nothing you earned before it is lost, only the bonus.
+- Finish inside par for a time bonus. The clock cannot end the fight.
+
+Phase one asks for a product that will not fit in 32 bits. Phase two asks whether two floating-point values are the same, which is a question you have to answer carefully rather than literally.`,
+      objectives: [
+        'Pick a fixed-width type wide enough for the values it has to hold',
+        'Recognise silent integer overflow before it happens',
+        'Compare floating-point values with a tolerance instead of `==`',
+      ],
+      boss: {
+        name: 'The Overflow Wraith',
+        threat: 'A number too wide for its box, and a decimal that is not the decimal you typed.',
+        hull: 3,
+        parSeconds: 480,
+        victory:
+          'The Vault\'s counters hold. ARCHON recalculates nine years of telemetry and finds, to its visible discomfort, that it had been slightly wrong the whole time.',
+        phases: [
+          {
+            name: 'Too wide for the box',
+            brief:
+              'Two values arrive on stdin. Multiply them and report the product — which for the real telemetry does not fit in a 32-bit integer.',
+            challenge: {
+              starter: `#include <iostream>
+
+int main()
+{
+    // Read two values from stdin and print:
+    //   Product <a * b>
+    //
+    // The real readings reach 60000 each. A 32-bit int tops out a little
+    // above 2.1 billion, so pick a type that can hold the answer.
+
+    return 0;
+}
+`,
+              solution: `#include <cstdint>
+#include <iostream>
+
+int main()
+{
+    std::int64_t a {};
+    std::int64_t b {};
+    std::cin >> a >> b;
+
+    std::cout << "Product " << a * b << '\\n';
+
+    return 0;
+}
+`,
+              tests: [
+                {
+                  name: 'A product that overflows 32 bits',
+                  stdin: '60000 60000',
+                  expected: 'Product 3600000000',
+                  match: 'lines',
+                  failureHint:
+                    'A negative answer here means the multiplication happened in 32 bits and wrapped around. Both operands need to be 64-bit.',
+                },
+                {
+                  name: 'A product that fits anywhere',
+                  stdin: '2 3',
+                  expected: 'Product 6',
+                  match: 'lines',
+                  failureHint: 'The wide type has to give ordinary answers too.',
+                },
+              ],
+              sourceRules: [
+                {
+                  description: 'uses a 64-bit fixed-width integer type',
+                  pattern: '(std::)?int64_t',
+                  mustMatch: true,
+                  violationMessage:
+                    'Use `std::int64_t` (from `<cstdint>`) for the values. `int` is 32 bits here, and 60000 * 60000 does not fit in it.',
+                },
+                {
+                  description: 'includes `<cstdint>`',
+                  pattern: '#include\\s*<cstdint>',
+                  mustMatch: true,
+                  violationMessage:
+                    'The fixed-width type names live in `<cstdint>`. Include it alongside `<iostream>`.',
+                },
+              ],
+              hints: [
+                'The fixed-width types are named for the bits they carry: `std::int64_t` holds roughly ±9.2 quintillion.',
+                'It is not enough to widen the *result* — if `a` and `b` are both `int`, the multiplication has already overflowed before anything is assigned.',
+                '`std::cin >> a >> b;` reads straight into `std::int64_t` variables.',
+              ],
+            },
+          },
+          {
+            name: 'The decimal that is not',
+            brief:
+              'Three values arrive: two to add together, and the sum you expect. Report `match` or `mismatch` — and get 0.1 + 0.2 right.',
+            challenge: {
+              starter: `#include <iostream>
+
+int main()
+{
+    // Read three values: a, b, and the expected sum.
+    // Print "match" if a + b equals the expected sum, "mismatch" otherwise.
+    //
+    // Careful: 0.1 + 0.2 is 0.30000000000000004 in binary floating point,
+    // so a straight == comparison answers "mismatch" for input that any
+    // human would call a match. Compare within a small tolerance instead.
+
+    return 0;
+}
+`,
+              solution: `#include <cmath>
+#include <iostream>
+
+int main()
+{
+    double a {};
+    double b {};
+    double expected {};
+    std::cin >> a >> b >> expected;
+
+    constexpr double tolerance { 1e-9 };
+    const double sum { a + b };
+
+    std::cout << (std::abs(sum - expected) < tolerance ? "match" : "mismatch") << '\\n';
+
+    return 0;
+}
+`,
+              tests: [
+                {
+                  name: 'The classic 0.1 + 0.2',
+                  stdin: '0.1 0.2 0.3',
+                  expected: 'match',
+                  match: 'lines',
+                  failureHint:
+                    'This is the case `==` gets wrong. The difference is about 5.5e-17 — far below any sensible tolerance.',
+                },
+                {
+                  name: 'A genuine disagreement',
+                  stdin: '1.0 1.0 3.0',
+                  expected: 'mismatch',
+                  match: 'lines',
+                  failureHint:
+                    'The tolerance must not be so wide that real differences slip through. 2.0 and 3.0 are a full unit apart.',
+                },
+                {
+                  name: 'A small but real difference',
+                  stdin: '0.5 0.25 0.75001',
+                  expected: 'mismatch',
+                  match: 'lines',
+                  failureHint: 'A difference of 1e-5 is far bigger than floating-point noise — report it.',
+                },
+              ],
+              sourceRules: [
+                {
+                  description: 'compares with a magnitude, not with `==`',
+                  pattern: 'std::(abs|fabs)\\s*\\(',
+                  mustMatch: true,
+                  violationMessage:
+                    'Compare the size of the difference: `std::abs(sum - expected) < tolerance`. Include `<cmath>` for it.',
+                },
+                {
+                  description: 'does not test the values for exact equality',
+                  pattern: '==',
+                  mustMatch: false,
+                  violationMessage:
+                    '`==` on floating-point values is the bug this phase exists to show you. Take the difference and compare it against a tolerance.',
+                },
+              ],
+              hints: [
+                'Add the two values into a variable of their own first — it makes the comparison much easier to read.',
+                '`std::abs(x)` from `<cmath>` gives the magnitude, so one comparison covers a difference in either direction.',
+                'A tolerance of `1e-9` is comfortably above the noise and comfortably below any difference that matters here.',
+              ],
+            },
+          },
+        ],
+      },
+    },
   ],
 };

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { compiler, type CompilerStatus } from '@/engine/compiler';
 import { useGameStore } from '@/state/gameStore';
-import { rankFor } from '@/state/progression';
+import { comboLabelFor, comboMultiplierFor, nextComboTier, rankFor } from '@/state/progression';
 import { TOTAL_MISSION_XP, ALL_MISSIONS } from '@/curriculum';
 
 export interface HUDProps {
@@ -38,6 +38,58 @@ function CompilerChip() {
     >
       <span className={`h-1.5 w-1.5 rounded-full bg-current ${busy ? 'animate-pulse' : ''}`} />
       {status.detail}
+    </span>
+  );
+}
+
+/**
+ * The streak chip. It appears only once a streak exists, so the top bar stays
+ * quiet for a player who is taking their time — and the tooltip always says
+ * exactly what would break it, because a mechanic you cannot see is a punishment.
+ */
+function StreakChip() {
+  const streak = useGameStore((s) => s.streak);
+  const [bump, setBump] = useState(false);
+  const [last, setLast] = useState(streak);
+
+  useEffect(() => {
+    if (streak === last) return;
+    setLast(streak);
+    if (streak <= 0) return;
+    setBump(true);
+    const timer = window.setTimeout(() => setBump(false), 900);
+    return () => window.clearTimeout(timer);
+  }, [last, streak]);
+
+  if (streak <= 0) return null;
+
+  const multiplier = comboMultiplierFor(streak);
+  const label = comboLabelFor(streak);
+  const next = nextComboTier(streak);
+
+  const tone =
+    multiplier >= 1.5
+      ? 'border-fault-500/50 text-fault-200'
+      : multiplier > 1
+        ? 'border-ember-500/50 text-ember-200'
+        : 'border-void-600 text-void-300';
+
+  return (
+    <span
+      className={`flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] transition ${tone} ${
+        bump ? 'animate-xp' : ''
+      }`}
+      title={
+        next
+          ? `${streak} clean clears in a row. ${next.at - streak} more for ×${next.multiplier}. A second submission or a hint resets it.`
+          : `${streak} clean clears in a row — the top tier. A second submission or a hint resets it.`
+      }
+    >
+      <span aria-hidden>▲</span>
+      <span className="sr-only">Streak: </span>
+      {streak}
+      {multiplier > 1 && <span className="text-void-400">×{multiplier}</span>}
+      {label && <span className="hidden uppercase tracking-wider sm:inline">{label}</span>}
     </span>
   );
 }
@@ -82,6 +134,8 @@ export function HUD({ onOpenMap, onOpenBadges, view }: HUDProps) {
         <CompilerChip />
 
         <div className="ml-auto flex items-center gap-4 sm:gap-6">
+          <StreakChip />
+
           <div className="min-w-[9rem] sm:min-w-[13rem]">
             <div className="flex items-baseline justify-between gap-2">
               <span className="truncate font-mono text-[11px] uppercase tracking-wider text-rune-300">
