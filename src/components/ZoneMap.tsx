@@ -20,6 +20,7 @@ const KIND_GLYPH: Record<Mission['kind'], string> = {
   code: '⌘',
   briefing: '✉',
   boss: '✸',
+  predict: '◐',
 };
 
 const KIND_TITLE: Record<Mission['kind'], string> = {
@@ -27,6 +28,7 @@ const KIND_TITLE: Record<Mission['kind'], string> = {
   code: 'Code challenge',
   briefing: 'Briefing',
   boss: 'Boss fight — timed, with hull integrity',
+  predict: 'Prediction duel — guess the output, then watch it run',
 };
 
 function ProgressRing({ ratio, locked }: { ratio: number; locked: boolean }) {

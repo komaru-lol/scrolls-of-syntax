@@ -97,8 +97,8 @@ export function CodeChallengeView({
 
   const handleRunScratch = useCallback(async () => {
     if (busy) return;
-    const ok = await runOnce(code, scratchStdin);
-    triggerFlash(ok ? 'success' : 'error');
+    const result = await runOnce(code, scratchStdin);
+    triggerFlash(result.ok ? 'success' : 'error');
   }, [busy, code, runOnce, scratchStdin, triggerFlash]);
 
   const hintsRemaining = challenge.hints.length - hintsOpen;

@@ -5,10 +5,13 @@ import {
   awardFor,
   bossAward,
   comboMultiplierFor,
+  duelAward,
   extendsStreak,
   rankFor,
   type BossAward,
   type BossOutcome,
+  type DuelAward,
+  type DuelOutcome,
 } from './progression';
 
 export interface MissionRecord {
@@ -60,6 +63,8 @@ export interface GameState {
   bestStreak: number;
   /** missionId → how the boss fight went. Presence means "cleared". */
   bossRecords: Record<string, BossRecord>;
+  /** Prediction duels swept with no hints. */
+  perfectDuels: number;
 }
 
 export interface GameActions {
@@ -70,6 +75,7 @@ export interface GameActions {
   markIntroSeen(zoneId: string): void;
   registerCompile(success: boolean): void;
   completeBoss(missionId: string, outcome: BossOutcome): BossCompletionResult;
+  completeDuel(missionId: string, outcome: DuelOutcome): DuelCompletionResult;
   completeOnboarding(): void;
   resetProgress(): void;
   importSave(json: string): boolean;
@@ -91,8 +97,12 @@ export interface BossCompletionResult extends CompletionResult {
   award: BossAward | null;
 }
 
+export interface DuelCompletionResult extends CompletionResult {
+  duel: DuelAward | null;
+}
+
 const INITIAL: GameState = {
-  version: 2,
+  version: 3,
   playerName: 'Cadet',
   xp: 0,
   crystals: 0,
@@ -108,6 +118,7 @@ const INITIAL: GameState = {
   streak: 0,
   bestStreak: 0,
   bossRecords: {},
+  perfectDuels: 0,
 };
 
 /** Achievement badges that are not simply "finished a zone". */
@@ -169,6 +180,13 @@ export const META_BADGES = [
     earned: (s: GameState) => Object.values(s.bossRecords).some((b) => b.underPar),
   },
   {
+    id: 'oracle',
+    name: 'Oracle',
+    glyph: '◐',
+    description: 'Predicted every program in a duel correctly, with no hints.',
+    earned: (s: GameState) => s.perfectDuels >= 1,
+  },
+  {
     id: 'unaided',
     name: 'Unaided',
     glyph: '◉',
@@ -208,6 +226,7 @@ export function resolveCompletion(
     streak: number;
     firstTryWins: number;
     bossRecords?: Record<string, BossRecord>;
+    perfectDuels?: number;
   },
 ): { patch: Partial<GameState>; result: CompletionResult } {
   const missions: Record<string, MissionRecord> = { ...state.missions, [missionId]: record };
@@ -225,6 +244,7 @@ export function resolveCompletion(
     streak: extra.streak,
     bestStreak: Math.max(state.bestStreak, extra.streak),
     bossRecords: extra.bossRecords ?? state.bossRecords,
+    perfectDuels: extra.perfectDuels ?? state.perfectDuels,
   };
 
   const badgesEarned: string[] = [];
@@ -247,6 +267,7 @@ export function resolveCompletion(
       streak: draft.streak,
       bestStreak: draft.bestStreak,
       bossRecords: draft.bossRecords,
+      perfectDuels: draft.perfectDuels,
       badges: badgesEarned.length ? [...state.badges, ...badgesEarned] : state.badges,
       lastPlayedAt: Date.now(),
     },
@@ -284,6 +305,36 @@ export const useGameStore = create<GameState & GameActions>()(
 
       registerCompile: (success) =>
         set((s) => (success ? { compiles: s.compiles + 1 } : {})),
+
+      completeDuel: (missionId, outcome) => {
+        const state = get();
+        const mission = missionIndex.get(missionId);
+        if (!mission?.duel) return { ...MISSING_MISSION, duel: null };
+        if (state.missions[missionId]) return { ...ALREADY_COMPLETE, duel: null };
+
+        const duel = duelAward(mission.xp, outcome);
+        // Only a clean sweep extends a streak. A missed prediction does not
+        // break one, though: the duel exists to be got wrong.
+        const streak = duel.perfect ? state.streak + 1 : state.streak;
+        const comboMultiplier = comboMultiplierFor(streak);
+        const xpAwarded = Math.round(duel.xp * comboMultiplier);
+
+        const record: MissionRecord = {
+          completedAt: Date.now(),
+          attempts: Math.max(1, outcome.rounds - outcome.hits + 1),
+          hintsUsed: outcome.hintsUsed,
+          xpAwarded,
+        };
+
+        const { patch, result } = resolveCompletion(state, missionId, record, {
+          streak,
+          firstTryWins: state.firstTryWins,
+          perfectDuels: state.perfectDuels + (duel.perfect ? 1 : 0),
+        });
+        set(patch);
+
+        return { ...result, duel, streak, comboMultiplier };
+      },
 
       completeOnboarding: () => set({ hasOnboarded: true }),
 
@@ -382,21 +433,22 @@ export const useGameStore = create<GameState & GameActions>()(
     {
       name: 'scrolls-of-syntax:save-v1',
       storage: createJSONStorage(() => localStorage),
-      version: 2,
+      version: 3,
       /**
-       * v1 saves predate streaks and boss fights. Nothing about them is
-       * derivable from the old shape, so they start at zero — existing
-       * progress, XP, badges and crystals are untouched.
+       * v1 saves predate streaks and boss fights, v2 saves predate prediction
+       * duels. None of it is derivable from the older shapes, so the new
+       * counters start at zero — existing progress, XP, badges and crystals are
+       * untouched either way.
        */
       migrate: (persisted, from) => {
         const save = (persisted ?? {}) as Partial<GameState>;
-        if (from >= 2) return save as GameState & GameActions;
         return {
           ...save,
-          version: 2,
-          streak: 0,
-          bestStreak: 0,
-          bossRecords: {},
+          version: 3,
+          streak: from >= 2 ? (save.streak ?? 0) : 0,
+          bestStreak: from >= 2 ? (save.bestStreak ?? 0) : 0,
+          bossRecords: from >= 2 ? (save.bossRecords ?? {}) : {},
+          perfectDuels: save.perfectDuels ?? 0,
         } as GameState & GameActions;
       },
       partialize: (s) => {

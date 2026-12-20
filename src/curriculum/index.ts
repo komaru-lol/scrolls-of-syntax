@@ -1,4 +1,4 @@
-import type { Badge, CodeChallenge, Mission, Zone } from './types';
+import type { Badge, CodeChallenge, Mission, PredictRound, Zone } from './types';
 
 import { zone00 } from './zones/zone00';
 import { zone01 } from './zones/zone01';
@@ -110,6 +110,33 @@ export const ALL_CHALLENGES: readonly ChallengeEntry[] = CURRICULUM.flatMap((zon
     }
     return [];
   }),
+);
+
+/**
+ * Every prediction round in the game. `verify:curriculum` compiles each one and
+ * checks that the declared output is what the program actually prints — a round
+ * whose answer is wrong teaches the wrong thing with total confidence.
+ */
+export interface PredictRoundEntry {
+  key: string;
+  zoneId: string;
+  missionId: string;
+  label: string;
+  round: PredictRound;
+}
+
+export const ALL_PREDICT_ROUNDS: readonly PredictRoundEntry[] = CURRICULUM.flatMap((zone) =>
+  zone.missions.flatMap<PredictRoundEntry>((mission) =>
+    mission.kind === 'predict' && mission.duel
+      ? mission.duel.rounds.map((round) => ({
+          key: round.id,
+          zoneId: zone.id,
+          missionId: mission.id,
+          label: `${mission.title} — ${round.trap}`,
+          round,
+        }))
+      : [],
+  ),
 );
 
 /** Total XP obtainable from mission completions (before penalties). */

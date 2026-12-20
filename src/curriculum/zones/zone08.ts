@@ -1018,5 +1018,144 @@ int main()
         ],
       },
     },
+    {
+      id: 'z08-duel',
+      title: 'The Labyrinth Warden',
+      lesson: 'Chapter 8 — prediction duel',
+      kind: 'predict',
+      xp: 140,
+      tagline: 'Four corridors. Each one goes somewhere other than where it looks.',
+      briefing: `Control flow is the part of C++ where the **layout** of the code and the **behaviour** of the code can come apart completely. Indentation is for humans; the compiler reads braces and semicolons and nothing else.
+
+Each of these four rounds turns on that gap. One of them is a single stray character that changes which lines are inside a loop. Another is the most famous omission in the language. None of them produce a warning you would notice in passing.
+
+Trace each program by hand — actually walk the loop, actually follow the switch — and write down what comes out.`,
+      objectives: [
+        'Trace a `switch` that is missing its `break` statements',
+        'Spot a loop body that is not what the indentation suggests',
+        'Say which loop a `break` leaves when loops are nested',
+      ],
+      duel: {
+        opponent: 'The Labyrinth Warden',
+        premise: 'Four corridors of control flow, each one laid out to mislead.',
+        rounds: [
+          {
+            id: 'z08-duel-r1',
+            code: `#include <iostream>
+
+int main()
+{
+    int code { 2 };
+
+    switch (code)
+    {
+        case 1:
+            std::cout << "one ";
+        case 2:
+            std::cout << "two ";
+        case 3:
+            std::cout << "three ";
+        default:
+            std::cout << "end";
+    }
+
+    std::cout << '\\n';
+
+    return 0;
+}
+`,
+            output: 'two three end\n',
+            trap: 'A `case` without `break` falls through to the next one',
+            explanation: `A \`case\` label is a **jump target**, not a block. Execution enters at \`case 2:\` and then simply keeps going — through \`case 3:\`, through \`default:\`, and out of the bottom of the switch — because nothing tells it to stop.
+
+That is why every case normally ends in \`break\` (or \`return\`, or \`[[fallthrough]];\` when you mean it). The feature exists on purpose: stacking labels with no code between them is how you make several values share one body. But an accidental fall-through is one of the oldest bugs in the language, which is why compilers now warn about it and style guides insist on an explicit marker.
+
+Worth noticing: \`default\` ran even though \`case 2\` matched. \`default\` is not an "else" — it is just another label.`,
+            hint: 'What actually stops execution leaving one `case` and entering the next?',
+          },
+          {
+            id: 'z08-duel-r2',
+            code: `#include <iostream>
+
+int main()
+{
+    int total { 0 };
+
+    for (int i { 0 }; i < 5; ++i);
+        total += 1;
+
+    std::cout << total << '\\n';
+
+    return 0;
+}
+`,
+            output: '1\n',
+            trap: 'A semicolon after `for (...)` is the entire loop body',
+            explanation: `Look at the end of the \`for\` line: there is a semicolon there. That semicolon is a complete, empty statement, and it is the loop's body. The loop therefore runs five times doing nothing at all.
+
+\`total += 1;\` is simply the next statement after the loop. It is indented as though it belonged to the loop, and it does not — the compiler never looks at indentation. It runs once, so \`total\` is 1.
+
+The same trap works on \`while (...);\`, where it is worse: the condition never changes, so the program hangs. Braces on every loop body, always, and the problem cannot arise.`,
+            hint: 'Read the `for` line to its very last character before deciding what the body is.',
+          },
+          {
+            id: 'z08-duel-r3',
+            code: `#include <iostream>
+
+int main()
+{
+    int passes { 0 };
+
+    do
+    {
+        std::cout << "sweep ";
+        ++passes;
+    } while (passes < 0);
+
+    std::cout << passes << '\\n';
+
+    return 0;
+}
+`,
+            output: 'sweep 1\n',
+            trap: 'A `do-while` tests its condition after the body, not before',
+            explanation: `The condition \`passes < 0\` is false from the very start — \`passes\` begins at 0. A \`while\` loop would therefore never run its body at all.
+
+A \`do-while\` checks **after** each pass, so the body always runs at least once. It prints \`sweep\`, increments \`passes\` to 1, then tests the condition, finds it false, and stops.
+
+That guaranteed first pass is the only reason to reach for \`do-while\`: it fits anything shaped like "do the thing, then decide whether to do it again", such as prompting for input until it parses. Everywhere else a plain \`while\` says what you mean more clearly.`,
+          },
+          {
+            id: 'z08-duel-r4',
+            code: `#include <iostream>
+
+int main()
+{
+    for (int i { 0 }; i < 2; ++i)
+    {
+        for (int j { 0 }; j < 3; ++j)
+        {
+            if (j == 1) break;
+            std::cout << i << j << ' ';
+        }
+    }
+
+    std::cout << '\\n';
+
+    return 0;
+}
+`,
+            output: '00 10 \n',
+            trap: '`break` leaves the innermost loop only',
+            explanation: `\`break\` ends the **nearest enclosing loop** and nothing beyond it. The inner loop prints \`00\`, hits \`j == 1\` and stops — but the outer loop is untouched, so \`i\` becomes 1 and the whole inner loop starts again from \`j == 0\`, printing \`10\` before breaking once more.
+
+So the output is two pairs, not one, and the trailing space is real: the program prints a space after each pair and then a newline.
+
+There is no \`break 2;\` in C++. Leaving both loops at once means a flag the outer loop checks, a \`goto\` to a label past the outer loop, or — almost always the best answer — pulling the nested loops into a function of their own and using \`return\`.`,
+            hint: 'How many times does the outer loop run? The `break` is inside the inner one.',
+          },
+        ],
+      },
+    },
   ],
 };

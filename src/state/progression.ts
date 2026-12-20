@@ -176,3 +176,47 @@ export function bossAward(baseXp: number, outcome: BossOutcome): BossAward {
     underPar,
   };
 }
+
+/* ------------------------------------------------------------------ */
+/* Prediction duels                                                     */
+/* ------------------------------------------------------------------ */
+
+export interface DuelOutcome {
+  /** Rounds predicted correctly. */
+  hits: number;
+  /** Rounds in the duel. */
+  rounds: number;
+  /** Hints revealed across the whole duel. */
+  hintsUsed: number;
+}
+
+export interface DuelAward {
+  xp: number;
+  multiplier: number;
+  accuracy: number;
+  /** Every round predicted correctly, unaided. */
+  perfect: boolean;
+}
+
+/**
+ * A duel pays for accuracy, and it pays something even at zero. Being wrong is
+ * the mechanism — a player who guesses badly and then reads the explanation has
+ * learned more than one who guessed safely — so the floor here is higher than
+ * elsewhere, and only the bonus is withheld.
+ */
+export function duelAward(baseXp: number, outcome: DuelOutcome): DuelAward {
+  const rounds = Math.max(1, outcome.rounds);
+  const hits = Math.min(Math.max(0, outcome.hits), rounds);
+  const accuracy = hits / rounds;
+  const perfect = hits === rounds && outcome.hintsUsed <= 0;
+
+  const hintPenalty = Math.min(0.2, Math.max(0, outcome.hintsUsed) * 0.05);
+  const multiplier = Math.max(0.5, 0.5 + 0.5 * accuracy - hintPenalty) + (perfect ? 0.2 : 0);
+
+  return {
+    xp: Math.max(10, Math.round(baseXp * multiplier)),
+    multiplier,
+    accuracy,
+    perfect,
+  };
+}
