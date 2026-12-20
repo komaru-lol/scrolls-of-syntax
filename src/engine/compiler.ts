@@ -63,7 +63,12 @@ interface NativePresetLike {
 
 type Emception = Awaited<ReturnType<typeof createEmception>>;
 
-const MANIFEST_URL = '/cdn/manifest.json';
+/**
+ * Base-relative so the app works from a subdirectory as well as from the
+ * root: GitHub Pages serves a project site under `/<repo>/`. Vite's
+ * `BASE_URL` always ends in a slash.
+ */
+const MANIFEST_URL = `${import.meta.env.BASE_URL}cdn/manifest.json`;
 const SOURCE_PATH = '/home/user/main.cpp';
 const DEFAULT_TIMEOUT_MS = 8000;
 

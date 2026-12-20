@@ -1,0 +1,85 @@
+# Builds the app and publishes it to GitHub Pages.
+#
+# Two things make this build different from an ordinary one:
+#
+#  * The toolchain payload must be present, so SKIP_TOOLCHAIN_SYNC is NOT set
+#    here -- the browser downloads clang and libc++ from the deployed site.
+#  * A project site is served from /<repo>/, not /, so the build is given that
+#    base path. Everything the app fetches at run time is base-relative.
+#
+# Pages cannot send Cross-Origin-Opener-Policy / Embedder-Policy headers, and
+# without them SharedArrayBuffer is unavailable and the compiler loses stdin.
+# public/coi-serviceworker.js installs a service worker that re-serves every
+# response with those headers, which is what makes the deployed site
+# cross-origin isolated.
+name: Deploy to Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; never cancel one midway.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build site
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # enablement turns Pages on for the repository if it is not on already,
+      # and reports the base path a project site is served from.
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Confirm the toolchain payload was copied
+        run: |
+          test -f public/cdn/manifest.json \
+            || { echo '::error::public/cdn/manifest.json missing — postinstall did not run'; exit 1; }
+          echo "payload: $(du -sh public/cdn | cut -f1)"
+
+      - name: Build
+        run: npx vite build --base=${{ steps.pages.outputs.base_path }}/
+
+      - name: Check the build is self-consistent
+        run: |
+          test -f dist/coi-serviceworker.js || { echo '::error::isolation shim missing from dist'; exit 1; }
+          test -f dist/cdn/manifest.json   || { echo '::error::toolchain payload missing from dist'; exit 1; }
+          echo "dist: $(du -sh dist | cut -f1)"
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

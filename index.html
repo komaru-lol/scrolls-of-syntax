@@ -12,6 +12,15 @@
   </head>
   <body>
     <div id="root"></div>
+    <!--
+      GitHub Pages cannot send COOP/COEP headers, and without them
+      SharedArrayBuffer is unavailable and the compiler loses its stdin
+      channel. This service worker re-serves every response with those
+      headers, which makes the page cross-origin isolated on a host that
+      cannot set them. It is a no-op where the server already sends them,
+      so dev and preview are unaffected. Must run before the app.
+    -->
+    <script src="coi-serviceworker.js"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

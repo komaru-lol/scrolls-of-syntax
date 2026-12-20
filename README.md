@@ -65,8 +65,8 @@ root while a `verify:*` script is running, which kills it mid-run. Let it finish
 
 ### Deploying
 
-`npm run build` produces a fully static site. The only requirement is that the host sends
-two headers, because the toolchain uses `SharedArrayBuffer`:
+`npm run build` produces a fully static site. The host should send two headers, because the
+toolchain uses `SharedArrayBuffer`:
 
 ```
 Cross-Origin-Opener-Policy: same-origin
@@ -76,6 +76,21 @@ Cross-Origin-Embedder-Policy: require-corp
 and serves `public/cdn/**` **without** `Content-Encoding` (the `.tar.br` bundles carry their
 own Brotli framing — see `scripts/vite-plugin-toolchain.ts`, which does exactly this for the
 dev and preview servers).
+
+#### GitHub Pages
+
+`.github/workflows/deploy-pages.yml` publishes the site on every push to `main`. Pages cannot
+send those two headers, so `public/coi-serviceworker.js` ([coi-serviceworker][coi], MIT)
+installs a service worker that re-serves every response with them; the page reloads once on a
+first visit and is cross-origin isolated from then on. Where the server already sends the
+headers — the dev server, `npm run preview`, a host with a `_headers` file — the shim detects
+`crossOriginIsolated` and does nothing.
+
+A project site is served from `/<repo>/` rather than `/`, so the workflow builds with
+`--base`, and everything fetched at run time (the toolchain manifest included) is
+base-relative. Nothing else about the build changes.
+
+[coi]: https://github.com/gzuidhof/coi-serviceworker
 
 ---
 
