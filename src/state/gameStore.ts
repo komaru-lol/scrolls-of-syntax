@@ -1,7 +1,15 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { CURRICULUM, missionIndex, zoneIndex, type ZoneId } from '@/curriculum';
-import { awardFor, rankFor } from './progression';
+import {
+  awardFor,
+  bossAward,
+  comboMultiplierFor,
+  extendsStreak,
+  rankFor,
+  type BossAward,
+  type BossOutcome,
+} from './progression';
 
 export interface MissionRecord {
   completedAt: number;
@@ -10,6 +18,21 @@ export interface MissionRecord {
   xpAwarded: number;
   /** Last code the player submitted, so a solved challenge reopens as they left it. */
   code?: string;
+}
+
+/** What a cleared boss fight is worth remembering. */
+export interface BossRecord {
+  clearedAt: number;
+  /** Hull left at the kill. */
+  hull: number;
+  hullMax: number;
+  /** Seconds the clear took, across restarts. */
+  seconds: number;
+  parSeconds: number;
+  restarts: number;
+  xpAwarded: number;
+  flawless: boolean;
+  underPar: boolean;
 }
 
 export interface GameState {
@@ -31,6 +54,12 @@ export interface GameState {
   compiles: number;
   firstTryWins: number;
   hasOnboarded: boolean;
+  /** Consecutive clean clears — first submission, no hints. Drives the combo. */
+  streak: number;
+  /** The longest streak ever reached, for the shelf. */
+  bestStreak: number;
+  /** missionId → how the boss fight went. Presence means "cleared". */
+  bossRecords: Record<string, BossRecord>;
 }
 
 export interface GameActions {
@@ -40,6 +69,7 @@ export interface GameActions {
   clearDraft(missionId: string): void;
   markIntroSeen(zoneId: string): void;
   registerCompile(success: boolean): void;
+  completeBoss(missionId: string, outcome: BossOutcome): BossCompletionResult;
   completeOnboarding(): void;
   resetProgress(): void;
   importSave(json: string): boolean;
@@ -52,10 +82,17 @@ export interface CompletionResult {
   zoneCompleted: string | null;
   badgesEarned: string[];
   crystalsEarned: number;
+  /** The streak after this completion, and the multiplier it applied. */
+  streak?: number;
+  comboMultiplier?: number;
+}
+
+export interface BossCompletionResult extends CompletionResult {
+  award: BossAward | null;
 }
 
 const INITIAL: GameState = {
-  version: 1,
+  version: 2,
   playerName: 'Cadet',
   xp: 0,
   crystals: 0,
@@ -68,6 +105,9 @@ const INITIAL: GameState = {
   compiles: 0,
   firstTryWins: 0,
   hasOnboarded: false,
+  streak: 0,
+  bestStreak: 0,
+  bossRecords: {},
 };
 
 /** Achievement badges that are not simply "finished a zone". */
@@ -101,6 +141,34 @@ export const META_BADGES = [
     earned: (s: GameState) => Object.keys(s.missions).length >= 75,
   },
   {
+    id: 'unbroken',
+    name: 'Unbroken',
+    glyph: '⟡',
+    description: 'Cleared 10 missions in a row on the first try, with no hints.',
+    earned: (s: GameState) => s.bestStreak >= 10,
+  },
+  {
+    id: 'boss-slayer',
+    name: 'Sentinel Breaker',
+    glyph: '⚔',
+    description: 'Cleared your first boss fight.',
+    earned: (s: GameState) => Object.keys(s.bossRecords).length >= 1,
+  },
+  {
+    id: 'untouched',
+    name: 'Untouched',
+    glyph: '⛨',
+    description: 'Cleared a boss fight without losing a single point of hull.',
+    earned: (s: GameState) => Object.values(s.bossRecords).some((b) => b.flawless),
+  },
+  {
+    id: 'inside-par',
+    name: 'Inside Par',
+    glyph: '⧗',
+    description: 'Cleared a boss fight inside its target time.',
+    earned: (s: GameState) => Object.values(s.bossRecords).some((b) => b.underPar),
+  },
+  {
     id: 'unaided',
     name: 'Unaided',
     glyph: '◉',
@@ -109,6 +177,89 @@ export const META_BADGES = [
       Object.values(s.missions).filter((m) => m.hintsUsed === 0).length >= 20,
   },
 ] as const;
+
+
+/* ------------------------------------------------------------------ */
+/* Completion bookkeeping                                               */
+/* ------------------------------------------------------------------ */
+
+const NOTHING: CompletionResult = {
+  xpAwarded: 0,
+  alreadyComplete: false,
+  leveledUpTo: null,
+  zoneCompleted: null,
+  badgesEarned: [],
+  crystalsEarned: 0,
+};
+
+const MISSING_MISSION: CompletionResult = NOTHING;
+const ALREADY_COMPLETE: CompletionResult = { ...NOTHING, alreadyComplete: true };
+
+/**
+ * Everything that happens once a mission — ordinary or boss — is recorded: XP,
+ * zone completion, crystals, badges and the rank check. Pure, so both actions
+ * share it and the tests can drive it directly.
+ */
+export function resolveCompletion(
+  state: GameState,
+  missionId: string,
+  record: MissionRecord,
+  extra: {
+    streak: number;
+    firstTryWins: number;
+    bossRecords?: Record<string, BossRecord>;
+  },
+): { patch: Partial<GameState>; result: CompletionResult } {
+  const missions: Record<string, MissionRecord> = { ...state.missions, [missionId]: record };
+
+  const zone = CURRICULUM.find((z) => z.missions.some((m) => m.id === missionId));
+  const zoneCompleted = zone && zone.missions.every((m) => missions[m.id]) ? zone.id : null;
+  const crystalsEarned = zoneCompleted ? (zone?.crystals ?? 0) : 0;
+
+  const draft: GameState = {
+    ...state,
+    missions,
+    xp: state.xp + record.xpAwarded,
+    crystals: state.crystals + crystalsEarned,
+    firstTryWins: extra.firstTryWins,
+    streak: extra.streak,
+    bestStreak: Math.max(state.bestStreak, extra.streak),
+    bossRecords: extra.bossRecords ?? state.bossRecords,
+  };
+
+  const badgesEarned: string[] = [];
+  if (zoneCompleted && zone && !state.badges.includes(zone.badge.id)) {
+    badgesEarned.push(zone.badge.id);
+  }
+  for (const badge of META_BADGES) {
+    if (!state.badges.includes(badge.id) && badge.earned(draft)) badgesEarned.push(badge.id);
+  }
+
+  const levelBefore = rankFor(state.xp).level;
+  const levelAfter = rankFor(draft.xp).level;
+
+  return {
+    patch: {
+      missions,
+      xp: draft.xp,
+      crystals: draft.crystals,
+      firstTryWins: draft.firstTryWins,
+      streak: draft.streak,
+      bestStreak: draft.bestStreak,
+      bossRecords: draft.bossRecords,
+      badges: badgesEarned.length ? [...state.badges, ...badgesEarned] : state.badges,
+      lastPlayedAt: Date.now(),
+    },
+    result: {
+      xpAwarded: record.xpAwarded,
+      alreadyComplete: false,
+      leveledUpTo: levelAfter > levelBefore ? levelAfter : null,
+      zoneCompleted,
+      badgesEarned,
+      crystalsEarned,
+    },
+  };
+}
 
 export const useGameStore = create<GameState & GameActions>()(
   persist(
@@ -139,84 +290,76 @@ export const useGameStore = create<GameState & GameActions>()(
       completeMission: (missionId, opts) => {
         const state = get();
         const mission = missionIndex.get(missionId);
-        if (!mission) {
-          return {
-            xpAwarded: 0,
-            alreadyComplete: false,
-            leveledUpTo: null,
-            zoneCompleted: null,
-            badgesEarned: [],
-            crystalsEarned: 0,
-          };
-        }
+        if (!mission) return MISSING_MISSION;
+        if (state.missions[missionId]) return ALREADY_COMPLETE;
 
-        if (state.missions[missionId]) {
-          return {
-            xpAwarded: 0,
-            alreadyComplete: true,
-            leveledUpTo: null,
-            zoneCompleted: null,
-            badgesEarned: [],
-            crystalsEarned: 0,
-          };
-        }
+        const clean = extendsStreak(opts);
+        const streak = clean ? state.streak + 1 : 0;
+        // The multiplier in force is the one the streak had *before* this
+        // mission, plus this mission if it was clean — so the third clean clear
+        // in a row is itself paid at the new rate.
+        const comboMultiplier = comboMultiplierFor(streak);
+        const xpAwarded = Math.round(awardFor(mission.xp, opts) * comboMultiplier);
 
-        const xpAwarded = awardFor(mission.xp, opts);
-        const levelBefore = rankFor(state.xp).level;
-        const nextMissions: Record<string, MissionRecord> = {
-          ...state.missions,
-          [missionId]: {
-            completedAt: Date.now(),
-            attempts: opts.attempts,
-            hintsUsed: opts.hintsUsed,
-            xpAwarded,
-            code: state.drafts[missionId],
-          },
-        };
-
-        const zone = CURRICULUM.find((z) => z.missions.some((m) => m.id === missionId));
-        const zoneCompleted =
-          zone && zone.missions.every((m) => nextMissions[m.id]) ? zone.id : null;
-
-        const crystalsEarned = zoneCompleted ? (zone?.crystals ?? 0) : 0;
-        const firstTryWins =
-          state.firstTryWins + (opts.attempts <= 1 && mission.kind === 'code' ? 1 : 0);
-
-        const draft: GameState = {
-          ...state,
-          missions: nextMissions,
-          xp: state.xp + xpAwarded,
-          crystals: state.crystals + crystalsEarned,
-          firstTryWins,
-        };
-
-        const badgesEarned: string[] = [];
-        if (zoneCompleted && zone && !state.badges.includes(zone.badge.id)) {
-          badgesEarned.push(zone.badge.id);
-        }
-        for (const badge of META_BADGES) {
-          if (!state.badges.includes(badge.id) && badge.earned(draft)) badgesEarned.push(badge.id);
-        }
-
-        const levelAfter = rankFor(draft.xp).level;
-
-        set({
-          missions: nextMissions,
-          xp: draft.xp,
-          crystals: draft.crystals,
-          firstTryWins,
-          badges: badgesEarned.length ? [...state.badges, ...badgesEarned] : state.badges,
-          lastPlayedAt: Date.now(),
-        });
-
-        return {
+        const record: MissionRecord = {
+          completedAt: Date.now(),
+          attempts: opts.attempts,
+          hintsUsed: opts.hintsUsed,
           xpAwarded,
-          alreadyComplete: false,
-          leveledUpTo: levelAfter > levelBefore ? levelAfter : null,
-          zoneCompleted,
-          badgesEarned,
-          crystalsEarned,
+          code: state.drafts[missionId],
         };
+
+        const { patch, result } = resolveCompletion(state, missionId, record, {
+          streak,
+          firstTryWins:
+            state.firstTryWins + (opts.attempts <= 1 && mission.kind === 'code' ? 1 : 0),
+        });
+        set(patch);
+
+        return { ...result, streak, comboMultiplier };
+      },
+
+      completeBoss: (missionId, outcome) => {
+        const state = get();
+        const mission = missionIndex.get(missionId);
+        if (!mission?.boss) return { ...MISSING_MISSION, award: null };
+        if (state.missions[missionId]) return { ...ALREADY_COMPLETE, award: null };
+
+        const award = bossAward(mission.xp, outcome);
+        // A boss clear extends the streak only when it was flawless, and never
+        // breaks one: surviving a hard fight should not cost a good run.
+        const streak = award.flawless ? state.streak + 1 : state.streak;
+        const comboMultiplier = comboMultiplierFor(streak);
+        const xpAwarded = Math.round(award.xp * comboMultiplier);
+
+        const record: MissionRecord = {
+          completedAt: Date.now(),
+          attempts: outcome.restarts + 1,
+          hintsUsed: Math.max(0, outcome.hullMax - outcome.hull),
+          xpAwarded,
+          code: state.drafts[missionId],
+        };
+
+        const bossRecord: BossRecord = {
+          clearedAt: Date.now(),
+          hull: outcome.hull,
+          hullMax: outcome.hullMax,
+          seconds: Math.round(outcome.elapsedSeconds),
+          parSeconds: outcome.parSeconds,
+          restarts: outcome.restarts,
+          xpAwarded,
+          flawless: award.flawless,
+          underPar: award.underPar,
+        };
+
+        const { patch, result } = resolveCompletion(state, missionId, record, {
+          streak,
+          firstTryWins: state.firstTryWins,
+          bossRecords: { ...state.bossRecords, [missionId]: bossRecord },
+        });
+        set(patch);
+
+        return { ...result, award, streak, comboMultiplier };
       },
 
       resetProgress: () => set({ ...INITIAL, startedAt: Date.now(), hasOnboarded: true }),
@@ -239,7 +382,23 @@ export const useGameStore = create<GameState & GameActions>()(
     {
       name: 'scrolls-of-syntax:save-v1',
       storage: createJSONStorage(() => localStorage),
-      version: 1,
+      version: 2,
+      /**
+       * v1 saves predate streaks and boss fights. Nothing about them is
+       * derivable from the old shape, so they start at zero — existing
+       * progress, XP, badges and crystals are untouched.
+       */
+      migrate: (persisted, from) => {
+        const save = (persisted ?? {}) as Partial<GameState>;
+        if (from >= 2) return save as GameState & GameActions;
+        return {
+          ...save,
+          version: 2,
+          streak: 0,
+          bestStreak: 0,
+          bossRecords: {},
+        } as GameState & GameActions;
+      },
       partialize: (s) => {
         const { ...rest } = s;
         return rest;

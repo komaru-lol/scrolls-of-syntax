@@ -19,12 +19,14 @@ const KIND_GLYPH: Record<Mission['kind'], string> = {
   concept: '◈',
   code: '⌘',
   briefing: '✉',
+  boss: '✸',
 };
 
 const KIND_TITLE: Record<Mission['kind'], string> = {
   concept: 'Concept check',
   code: 'Code challenge',
   briefing: 'Briefing',
+  boss: 'Boss fight — timed, with hull integrity',
 };
 
 function ProgressRing({ ratio, locked }: { ratio: number; locked: boolean }) {
@@ -67,6 +69,7 @@ function MissionRow({
 }) {
   const done = Boolean(missions[mission.id]);
   const unlocked = missionUnlocked(zone.id, mission.id, missions);
+  const isBoss = mission.kind === 'boss';
 
   return (
     <li>
@@ -77,15 +80,23 @@ function MissionRow({
         className={`flex w-full items-center gap-3 rounded-md border px-3 py-2 text-left transition ${
           done
             ? 'border-vital-500/30 bg-vital-500/6 hover:border-vital-400/60'
-            : unlocked
-              ? 'border-void-700 bg-void-900/40 hover:border-plasma-500/60'
-              : 'cursor-not-allowed border-void-800/70 bg-void-900/20 opacity-55'
+            : !unlocked
+              ? 'cursor-not-allowed border-void-800/70 bg-void-900/20 opacity-55'
+              : isBoss
+                ? 'border-fault-600/50 bg-fault-500/8 hover:border-fault-400/70'
+                : 'border-void-700 bg-void-900/40 hover:border-plasma-500/60'
         }`}
         title={unlocked ? KIND_TITLE[mission.kind] : 'Complete the previous mission to unlock'}
       >
         <span
           className={`font-mono text-sm ${
-            done ? 'text-vital-300' : unlocked ? 'text-plasma-300' : 'text-void-500'
+            done
+              ? 'text-vital-300'
+              : !unlocked
+                ? 'text-void-500'
+                : isBoss
+                  ? 'text-fault-300'
+                  : 'text-plasma-300'
           }`}
           aria-hidden
         >
@@ -93,7 +104,14 @@ function MissionRow({
         </span>
 
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm text-void-50">{mission.title}</span>
+          <span className="flex items-center gap-2">
+            <span className="truncate text-sm text-void-50">{mission.title}</span>
+            {isBoss && unlocked && (
+              <span className="shrink-0 rounded-full border border-fault-600/60 px-1.5 font-mono text-[9.5px] uppercase tracking-wider text-fault-300">
+                boss
+              </span>
+            )}
+          </span>
           <span className="block truncate font-mono text-[10.5px] text-void-500">{mission.lesson}</span>
         </span>
 

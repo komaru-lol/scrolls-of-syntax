@@ -1,4 +1,4 @@
-import type { Badge, Mission, Zone } from './types';
+import type { Badge, CodeChallenge, Mission, Zone } from './types';
 
 import { zone00 } from './zones/zone00';
 import { zone01 } from './zones/zone01';
@@ -69,6 +69,48 @@ export const ZONE_BADGES: readonly Badge[] = CURRICULUM.map((zone) => zone.badge
 
 /** A flat, ordered list of every mission in the game. */
 export const ALL_MISSIONS: readonly Mission[] = CURRICULUM.flatMap((zone) => zone.missions);
+
+/**
+ * Every code challenge in the game, whether it is a mission of its own or one
+ * phase of a boss fight. Anything that compiles a reference solution — the unit
+ * tests and `verify:curriculum` — should walk this, not just the `code`
+ * missions, or boss phases go unchecked.
+ */
+export interface ChallengeEntry {
+  /** `z01-m3`, or `z01-boss#2` for the second phase of a boss. */
+  key: string;
+  zoneId: string;
+  missionId: string;
+  /** Mission title, or "Mission title — phase name". */
+  label: string;
+  challenge: CodeChallenge;
+}
+
+export const ALL_CHALLENGES: readonly ChallengeEntry[] = CURRICULUM.flatMap((zone) =>
+  zone.missions.flatMap<ChallengeEntry>((mission) => {
+    if (mission.kind === 'code' && mission.challenge) {
+      return [
+        {
+          key: mission.id,
+          zoneId: zone.id,
+          missionId: mission.id,
+          label: mission.title,
+          challenge: mission.challenge,
+        },
+      ];
+    }
+    if (mission.kind === 'boss' && mission.boss) {
+      return mission.boss.phases.map((phase, index) => ({
+        key: `${mission.id}#${index + 1}`,
+        zoneId: zone.id,
+        missionId: mission.id,
+        label: `${mission.title} — ${phase.name}`,
+        challenge: phase.challenge,
+      }));
+    }
+    return [];
+  }),
+);
 
 /** Total XP obtainable from mission completions (before penalties). */
 export const TOTAL_MISSION_XP: number = ALL_MISSIONS.reduce((sum, mission) => sum + mission.xp, 0);

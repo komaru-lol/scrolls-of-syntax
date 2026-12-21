@@ -46,24 +46,21 @@ await page.goto(URL_BASE, { waitUntil: 'networkidle' });
 console.log('Compiling every reference solution — this takes several minutes.');
 
 const report = await page.evaluate(async () => {
-  const [{ CURRICULUM }, { compiler }, { gradeChallenge }] = await Promise.all([
+  const [{ ALL_CHALLENGES }, { compiler }, { gradeChallenge }] = await Promise.all([
     import('/src/curriculum/index.ts'),
     import('/src/engine/compiler.ts'),
     import('/src/engine/grading.ts'),
   ]);
 
-  const entries = CURRICULUM.flatMap((zone) =>
-    zone.missions
-      .filter((mission) => mission.kind === 'code' && mission.challenge)
-      .map((mission) => ({ zone: zone.id, mission })),
-  );
+  // Every challenge in the game, boss phases included.
+  const entries = ALL_CHALLENGES;
 
   const failures = [];
   let checked = 0;
 
-  for (const { zone, mission } of entries) {
-    const challenge = mission.challenge;
-    const label = { id: mission.id, zone, title: mission.title };
+  for (const entry of entries) {
+    const challenge = entry.challenge;
+    const label = { id: entry.key, zone: entry.zoneId, title: entry.label };
 
     try {
       const suite = await compiler.runSuite({
@@ -119,7 +116,7 @@ await browser.close();
 
 writeFileSync(REPORT, `${JSON.stringify(report, null, 2)}\n`);
 
-console.log(`\nChecked ${report.checked}/${report.total} code challenges.`);
+console.log(`\nChecked ${report.checked}/${report.total} challenges (boss phases included).`);
 console.log(`Failures: ${report.failures.length}  (full report: ${REPORT})`);
 
 for (const failure of report.failures) {

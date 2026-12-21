@@ -778,5 +778,227 @@ namespace diagnostics
         ],
       },
     },
+    {
+      id: 'z02-boss',
+      title: 'The Tangled Assembly',
+      lesson: 'Chapter 2 — boss fight',
+      kind: 'boss',
+      xp: 190,
+      tagline: 'The Foundry will build whatever you give it. That is the problem.',
+      briefing: `The Foundry does not fail loudly. It builds exactly what you wrote, three times over, and the fault only shows up when one of the three copies drifts out of step with the others.
+
+This fight is about the two tools Chapter 2 gave you for that: a **function**, so a piece of logic exists once, and a **namespace**, so its name cannot collide with anyone else's.
+
+### How the fight works
+
+- Three points of **hull**. A failed submission costs one, and so does a hint.
+- Run the hull out and the fight restarts from the top — you lose nothing you had before it, only the bonus.
+- Finish inside par for a time bonus. The clock cannot end the fight.
+
+Phase one takes a program that repeats itself and makes it stop. Phase two puts the result behind a namespace and calls it by its qualified name — the form you will be using for the rest of the game.`,
+      objectives: [
+        'Extract repeated logic into a function with parameters and a return value',
+        'Declare a `namespace` and call into it with a qualified name',
+        'See why `using namespace` is a habit worth not forming',
+      ],
+      boss: {
+        name: 'The Tangled Assembly',
+        threat: 'The same four lines, written three times, drifting apart as you read them.',
+        hull: 3,
+        parSeconds: 480,
+        victory:
+          'The Foundry runs one mould instead of three. ARCHON logs the change without comment, which from ARCHON is a compliment.',
+        phases: [
+          {
+            name: 'Cut the duplication',
+            brief:
+              'Three plates arrive as width/height pairs on stdin. Report each plate\'s mass — and compute it in exactly one place.',
+            challenge: {
+              starter: `#include <iostream>
+
+int main()
+{
+    // Three plates arrive on stdin as width height width height width height.
+    // A plate's mass is width * height * 3.
+    //
+    // Print one line per plate:
+    //   Plate 1 mass <mass>
+    //   Plate 2 mass <mass>
+    //   Plate 3 mass <mass>
+    //
+    // Compute the mass in a function, not three times by hand.
+
+    return 0;
+}
+`,
+              solution: `#include <iostream>
+
+int plateMass(int width, int height)
+{
+    return width * height * 3;
+}
+
+int main()
+{
+    int width {};
+    int height {};
+
+    for (int plate { 1 }; plate <= 3; ++plate)
+    {
+        std::cin >> width >> height;
+        std::cout << "Plate " << plate << " mass " << plateMass(width, height) << '\\n';
+    }
+
+    return 0;
+}
+`,
+              tests: [
+                {
+                  name: 'Three plates off the line',
+                  stdin: '2 3 4 5 6 7',
+                  expected: 'Plate 1 mass 18\nPlate 2 mass 60\nPlate 3 mass 126',
+                  match: 'lines',
+                  failureHint:
+                    'Mass is width * height * 3, so 2 by 3 is 18. The plates are numbered from 1.',
+                },
+                {
+                  name: 'Identical plates',
+                  stdin: '1 1 1 1 1 1',
+                  expected: 'Plate 1 mass 3\nPlate 2 mass 3\nPlate 3 mass 3',
+                  match: 'lines',
+                  failureHint: 'The plate number still counts up even when the masses are equal.',
+                },
+              ],
+              sourceRules: [
+                {
+                  description: 'defines a `plateMass` function',
+                  pattern: 'int\\s+plateMass\\s*\\(\\s*int',
+                  mustMatch: true,
+                  violationMessage:
+                    'Define `int plateMass(int width, int height)`. The whole phase is about the formula living in one place.',
+                },
+                {
+                  description: 'works out the mass once, not three times',
+                  pattern: '\\*\\s*3[\\s\\S]*\\*\\s*3',
+                  mustMatch: false,
+                  violationMessage:
+                    'The `* 3` appears more than once, which means the formula is still duplicated. Call `plateMass` instead.',
+                },
+              ],
+              hints: [
+                'A loop reads the pairs one at a time: `for (int plate { 1 }; plate <= 3; ++plate)`.',
+                '`std::cin >> width >> height;` inside the loop refills both variables each time round.',
+                'The function takes the two measurements and gives back one number — nothing is printed inside it.',
+              ],
+            },
+          },
+          {
+            name: 'Seal the foundry',
+            brief:
+              'Put the Foundry\'s helpers inside `namespace foundry`, add a cost calculation, and call both by their qualified names.',
+            challenge: {
+              starter: `#include <iostream>
+
+int main()
+{
+    // Same three plates on stdin. This time:
+    //   * put plateMass and a new plateCost(int mass) -> mass * 7
+    //     inside "namespace foundry"
+    //   * call them as foundry::plateMass(...) and foundry::plateCost(...)
+    //   * after the three plate lines, print
+    //       Total mass <sum of the masses>
+    //       Total cost <cost of that total>
+    // Do not write "using namespace foundry;".
+
+    return 0;
+}
+`,
+              solution: `#include <iostream>
+
+namespace foundry
+{
+    int plateMass(int width, int height)
+    {
+        return width * height * 3;
+    }
+
+    int plateCost(int mass)
+    {
+        return mass * 7;
+    }
+}
+
+int main()
+{
+    int width {};
+    int height {};
+    int total { 0 };
+
+    for (int plate { 1 }; plate <= 3; ++plate)
+    {
+        std::cin >> width >> height;
+        const int mass { foundry::plateMass(width, height) };
+        total += mass;
+        std::cout << "Plate " << plate << " mass " << mass << '\\n';
+    }
+
+    std::cout << "Total mass " << total << '\\n';
+    std::cout << "Total cost " << foundry::plateCost(total) << '\\n';
+
+    return 0;
+}
+`,
+              tests: [
+                {
+                  name: 'Three plates, costed',
+                  stdin: '2 3 4 5 6 7',
+                  expected:
+                    'Plate 1 mass 18\nPlate 2 mass 60\nPlate 3 mass 126\nTotal mass 204\nTotal cost 1428',
+                  match: 'lines',
+                  failureHint:
+                    '18 + 60 + 126 is 204, and the cost is charged on that total — 204 * 7 — not per plate.',
+                },
+                {
+                  name: 'Identical plates, costed',
+                  stdin: '1 1 1 1 1 1',
+                  expected:
+                    'Plate 1 mass 3\nPlate 2 mass 3\nPlate 3 mass 3\nTotal mass 9\nTotal cost 63',
+                  match: 'lines',
+                  failureHint: 'Accumulate the masses as you print them, then cost the sum once.',
+                },
+              ],
+              sourceRules: [
+                {
+                  description: 'declares `namespace foundry`',
+                  pattern: 'namespace\\s+foundry',
+                  mustMatch: true,
+                  violationMessage:
+                    'Wrap the two helpers in `namespace foundry { ... }`. That is what the phase is testing.',
+                },
+                {
+                  description: 'calls the helpers by their qualified names',
+                  pattern: 'foundry::plate(Mass|Cost)\\s*\\(',
+                  mustMatch: true,
+                  violationMessage:
+                    'Call them as `foundry::plateMass(...)` and `foundry::plateCost(...)`, so the name says where it comes from.',
+                },
+                {
+                  description: 'does not pull the whole namespace into scope',
+                  pattern: 'using\\s+namespace\\s+foundry',
+                  mustMatch: false,
+                  violationMessage:
+                    '`using namespace foundry;` undoes the point of the namespace — it drops every name back into the global scope. Qualify the calls instead.',
+                },
+              ],
+              hints: [
+                'A namespace is a block: `namespace foundry { /* functions go here */ }` — no semicolon after the closing brace.',
+                'Keep a running `int total { 0 };` in `main` and add each mass to it as you go.',
+                '`foundry::plateCost(total)` is called once, after the loop.',
+              ],
+            },
+          },
+        ],
+      },
+    },
   ],
 };

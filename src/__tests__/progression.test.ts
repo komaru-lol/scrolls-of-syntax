@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { awardFor, RANK_TITLES, rankFor } from '@/state/progression';
+import {
+  awardFor,
+  bossAward,
+  COMBO_TIERS,
+  comboLabelFor,
+  comboMultiplierFor,
+  extendsStreak,
+  nextComboTier,
+  RANK_TITLES,
+  rankFor,
+} from '@/state/progression';
 
 describe('rankFor', () => {
   it('starts at level 1 with no XP', () => {
@@ -68,5 +78,78 @@ describe('awardFor', () => {
 
   it('tolerates nonsensical counts', () => {
     expect(awardFor(100, { attempts: 0, hintsUsed: -4 })).toBe(100);
+  });
+});
+
+describe('combo multipliers', () => {
+  it('pays nothing until the third clean clear in a row', () => {
+    expect(comboMultiplierFor(0)).toBe(1);
+    expect(comboMultiplierFor(2)).toBe(1);
+    expect(comboMultiplierFor(3)).toBeGreaterThan(1);
+  });
+
+  it('rises with the streak and then stops', () => {
+    const steps = [0, 3, 5, 8, 12, 40].map(comboMultiplierFor);
+    for (let i = 1; i < steps.length; i++) {
+      expect(steps[i]).toBeGreaterThanOrEqual(steps[i - 1]);
+    }
+    expect(comboMultiplierFor(40)).toBe(comboMultiplierFor(12));
+  });
+
+  it('names the tier only once one is reached', () => {
+    expect(comboLabelFor(2)).toBeNull();
+    expect(comboLabelFor(3)).toBe(COMBO_TIERS[0].label);
+    expect(comboLabelFor(99)).toBe(COMBO_TIERS[COMBO_TIERS.length - 1].label);
+  });
+
+  it('points at the next tier until there is none left', () => {
+    expect(nextComboTier(0)?.at).toBe(COMBO_TIERS[0].at);
+    expect(nextComboTier(3)?.at).toBe(COMBO_TIERS[1].at);
+    expect(nextComboTier(99)).toBeNull();
+  });
+
+  it('only counts a clear with no retries and no hints', () => {
+    expect(extendsStreak({ attempts: 1, hintsUsed: 0 })).toBe(true);
+    expect(extendsStreak({ attempts: 2, hintsUsed: 0 })).toBe(false);
+    expect(extendsStreak({ attempts: 1, hintsUsed: 1 })).toBe(false);
+  });
+});
+
+describe('bossAward', () => {
+  const base = { hull: 3, hullMax: 3, elapsedSeconds: 100, parSeconds: 300, restarts: 0 };
+
+  it('pays a premium for a flawless clear inside par', () => {
+    const award = bossAward(200, base);
+    expect(award.flawless).toBe(true);
+    expect(award.underPar).toBe(true);
+    expect(award.xp).toBeGreaterThan(200);
+  });
+
+  it('drops the time bonus when the clock is blown', () => {
+    const slow = bossAward(200, { ...base, elapsedSeconds: 1000 });
+    expect(slow.underPar).toBe(false);
+    expect(slow.xp).toBeLessThan(bossAward(200, base).xp);
+  });
+
+  it('pays less the more hull was spent', () => {
+    const bruised = bossAward(200, { ...base, hull: 1 });
+    expect(bruised.flawless).toBe(false);
+    expect(bruised.xp).toBeLessThan(bossAward(200, base).xp);
+  });
+
+  it('penalises restarts but never below the floor', () => {
+    const ground = bossAward(200, { hull: 0, hullMax: 3, elapsedSeconds: 9999, parSeconds: 300, restarts: 12 });
+    expect(ground.xp).toBe(Math.round(200 * 0.4));
+    expect(ground.xp).toBeGreaterThan(0);
+  });
+
+  it('never returns a negative or zero award', () => {
+    const award = bossAward(1, { hull: 0, hullMax: 3, elapsedSeconds: 1e6, parSeconds: 1, restarts: 99 });
+    expect(award.xp).toBeGreaterThan(0);
+  });
+
+  it('treats a zero par time as untimed rather than instantly late', () => {
+    const award = bossAward(100, { ...base, parSeconds: 0 });
+    expect(award.underPar).toBe(false);
   });
 });

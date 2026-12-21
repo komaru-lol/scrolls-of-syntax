@@ -1,11 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CodeChallenge } from '@/curriculum/types';
-import { compiler, type CompilerPhase, type RunResult } from '@/engine/compiler';
-import type { Diagnostic } from '@/engine/diagnostics';
-import { gradeChallenge, type ChallengeGrade } from '@/engine/grading';
 import { CodeEditor } from './CodeEditor';
 import { OutputPanel } from './OutputPanel';
 import { Markdown } from './Markdown';
+import { useChallengeRunner } from './useChallengeRunner';
 
 export interface CodeChallengeViewProps {
   missionId: string;
@@ -17,27 +15,6 @@ export interface CodeChallengeViewProps {
   onCompile(success: boolean): void;
 }
 
-interface RunState {
-  stdout: string;
-  stderr: string;
-  exitCode: number | null;
-  diagnostics: Diagnostic[];
-  runtimeExplanation?: string;
-  timedOut: boolean;
-  durationMs: number | null;
-  grade: ChallengeGrade | null;
-}
-
-const EMPTY_RUN: RunState = {
-  stdout: '',
-  stderr: '',
-  exitCode: null,
-  diagnostics: [],
-  timedOut: false,
-  durationMs: null,
-  grade: null,
-};
-
 export function CodeChallengeView({
   missionId,
   challenge,
@@ -47,9 +24,7 @@ export function CodeChallengeView({
   onSolved,
   onCompile,
 }: CodeChallengeViewProps) {
-  const [phase, setPhase] = useState<CompilerPhase>(compiler.getStatus().phase);
-  const [busy, setBusy] = useState(false);
-  const [run, setRun] = useState<RunState>(EMPTY_RUN);
+  const { phase, busy, run, reset, errorLines, runTests, runOnce } = useChallengeRunner(onCompile);
   const [attempts, setAttempts] = useState(0);
   const [hintsOpen, setHintsOpen] = useState(0);
   const [solutionShown, setSolutionShown] = useState(false);
@@ -61,7 +36,7 @@ export function CodeChallengeView({
 
   // Reset per-mission UI state when the mission changes.
   useEffect(() => {
-    setRun(EMPTY_RUN);
+    reset();
     setAttempts(0);
     setHintsOpen(0);
     setSolutionShown(false);
@@ -69,115 +44,42 @@ export function CodeChallengeView({
     setFlash('none');
     setScratchStdin('');
     setShowStdin(false);
-  }, [missionId]);
-
-  useEffect(() => compiler.subscribe((status) => setPhase(status.phase)), []);
-
-  // Boot the toolchain as soon as a code challenge is opened.
-  useEffect(() => {
-    void compiler.warmUp().catch(() => undefined);
-  }, []);
-
-  const errorLines = useMemo(
-    () =>
-      run.diagnostics
-        .filter((d) => d.severity === 'error' && typeof d.line === 'number')
-        .map((d) => d.line as number),
-    [run.diagnostics],
-  );
+  }, [missionId, reset]);
 
   const triggerFlash = useCallback((kind: 'success' | 'error') => {
     setFlash(kind);
     window.setTimeout(() => setFlash('none'), 700);
   }, []);
 
-  const runTests = useCallback(async () => {
+  const handleRunTests = useCallback(async () => {
     if (busy) return;
-    setBusy(true);
-    setRun({ ...EMPTY_RUN });
+    const outcome = await runTests(challenge, code);
 
-    try {
-      const suite = await compiler.runSuite({
-        source: code,
-        cases: challenge.tests.map((test) => ({
-          stdin: test.stdin === undefined ? undefined : `${test.stdin}\n`,
-        })),
-        onPhase: setPhase,
-      });
-
-      if (suite.build === 'failed' && suite.failure) {
-        onCompile(false);
-        setAttempts((previous) => previous + 1);
-        triggerFlash('error');
-        setRun({
-          stdout: suite.failure.stdout,
-          stderr: suite.failure.stderr,
-          exitCode: suite.failure.exitCode,
-          diagnostics: suite.failure.diagnostics,
-          runtimeExplanation: suite.failure.runtimeExplanation,
-          timedOut: suite.failure.timedOut,
-          durationMs: Math.round(suite.failure.durationMs),
-          grade: null,
-        });
-        if (liveRef.current) liveRef.current.textContent = 'Build failed. See the console for details.';
-        return;
-      }
-
-      onCompile(true);
-
-      const first: RunResult | undefined = suite.runs[0];
-      const grade = gradeChallenge(
-        challenge,
-        code,
-        suite.runs.map((result) => ({ stdout: result.stdout, exitCode: result.exitCode })),
-      );
-
-      const nextAttempts = attempts + 1;
-      setAttempts(nextAttempts);
-
-      setRun({
-        stdout: first?.stdout ?? '',
-        stderr: first?.stderr ?? '',
-        exitCode: first?.exitCode ?? null,
-        diagnostics: first?.diagnostics ?? [],
-        runtimeExplanation: first?.runtimeExplanation,
-        timedOut: suite.runs.some((result) => result.timedOut),
-        durationMs: first ? Math.round(first.durationMs) : null,
-        grade,
-      });
-
-      if (grade.solved) {
-        triggerFlash('success');
-        if (!solved) {
-          setSolved(true);
-          if (!alreadySolved) {
-            onSolved({ attempts: nextAttempts, hintsUsed: solutionShown ? 99 : hintsOpen });
-          }
-        }
-        if (liveRef.current) liveRef.current.textContent = 'All tests passed. Mission complete.';
-      } else {
-        triggerFlash('error');
-        const passing = grade.tests.filter((t) => t.passed).length;
-        if (liveRef.current) {
-          liveRef.current.textContent = `${passing} of ${grade.tests.length} tests passing.`;
-        }
-      }
-    } catch (error) {
-      setRun({
-        ...EMPTY_RUN,
-        exitCode: 1,
-        diagnostics: [
-          {
-            severity: 'error',
-            message: String(error),
-            plain: 'The in-browser toolchain could not complete this run.',
-            fix: 'Reload the page to restart the compiler. If it keeps happening, check the browser console.',
-          },
-        ],
-      });
+    if (!outcome.built) {
+      setAttempts((previous) => previous + 1);
       triggerFlash('error');
-    } finally {
-      setBusy(false);
+      if (liveRef.current) liveRef.current.textContent = 'Build failed. See the console for details.';
+      return;
+    }
+
+    const nextAttempts = attempts + 1;
+    setAttempts(nextAttempts);
+
+    if (outcome.grade.solved) {
+      triggerFlash('success');
+      if (!solved) {
+        setSolved(true);
+        if (!alreadySolved) {
+          onSolved({ attempts: nextAttempts, hintsUsed: solutionShown ? 99 : hintsOpen });
+        }
+      }
+      if (liveRef.current) liveRef.current.textContent = 'All tests passed. Mission complete.';
+    } else {
+      triggerFlash('error');
+      const passing = outcome.grade.tests.filter((t) => t.passed).length;
+      if (liveRef.current) {
+        liveRef.current.textContent = `${passing} of ${outcome.grade.tests.length} tests passing.`;
+      }
     }
   }, [
     alreadySolved,
@@ -186,48 +88,18 @@ export function CodeChallengeView({
     challenge,
     code,
     hintsOpen,
-    onCompile,
     onSolved,
+    runTests,
     solutionShown,
     solved,
     triggerFlash,
   ]);
 
-  const runScratch = useCallback(async () => {
+  const handleRunScratch = useCallback(async () => {
     if (busy) return;
-    setBusy(true);
-    setRun({ ...EMPTY_RUN });
-
-    try {
-      const result = await compiler.run({
-        source: code,
-        stdin: scratchStdin === '' ? undefined : `${scratchStdin}\n`,
-        onPhase: setPhase,
-      });
-
-      onCompile(result.stage === 'run');
-      triggerFlash(result.ok ? 'success' : 'error');
-
-      setRun({
-        stdout: result.stdout,
-        stderr: result.stderr,
-        exitCode: result.exitCode,
-        diagnostics: result.diagnostics,
-        runtimeExplanation: result.runtimeExplanation,
-        timedOut: result.timedOut,
-        durationMs: Math.round(result.durationMs),
-        grade: null,
-      });
-    } catch (error) {
-      setRun({
-        ...EMPTY_RUN,
-        exitCode: 1,
-        diagnostics: [{ severity: 'error', message: String(error) }],
-      });
-    } finally {
-      setBusy(false);
-    }
-  }, [busy, code, onCompile, scratchStdin, triggerFlash]);
+    const ok = await runOnce(code, scratchStdin);
+    triggerFlash(ok ? 'success' : 'error');
+  }, [busy, code, runOnce, scratchStdin, triggerFlash]);
 
   const hintsRemaining = challenge.hints.length - hintsOpen;
   const solutionAvailable = hintsOpen >= challenge.hints.length && (attempts >= 3 || alreadySolved || solved);
@@ -269,7 +141,7 @@ export function CodeChallengeView({
           <footer className="flex flex-wrap items-center gap-2 border-t border-void-700/60 px-3 py-2">
             <button
               type="button"
-              onClick={() => void runTests()}
+              onClick={() => void handleRunTests()}
               disabled={busy}
               className="rounded-md bg-plasma-500/90 px-4 py-2 font-display text-[12px] uppercase tracking-[0.14em] text-void-950 transition hover:bg-plasma-400 disabled:cursor-not-allowed disabled:bg-void-700 disabled:text-void-400"
             >
@@ -324,7 +196,7 @@ export function CodeChallengeView({
               />
               <button
                 type="button"
-                onClick={() => void runScratch()}
+                onClick={() => void handleRunScratch()}
                 disabled={busy}
                 className="mt-1.5 rounded border border-void-600 px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-void-200 transition hover:border-plasma-500/60 hover:text-plasma-200 disabled:opacity-50"
               >

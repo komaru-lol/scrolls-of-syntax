@@ -782,5 +782,188 @@ int main()
         ],
       },
     },
+    {
+      id: 'z01-boss',
+      title: 'The Mute Relay',
+      lesson: 'Chapter 1 — boss fight',
+      kind: 'boss',
+      xp: 180,
+      tagline: 'Signal Bay has one console left alive, and it will not answer you.',
+      briefing: `Everything Signal Bay taught you now has to work *together*, under a clock.
+
+A boss fight is two programs, back to back, with no new material in it. If you have been following the zone, you already know every line you need. What is different is the cost of being wrong:
+
+- **Hull integrity.** You start the fight with three points. A failed submission costs one. **So does a hint** — help is still there, it simply is not free.
+- **Losing the hull is not losing anything.** Run it to zero and the fight restarts from phase one. Your XP, your badges and every mission you have cleared are untouched. The only thing at stake is the bonus.
+- **The clock never fails you.** Finish inside par and you get a time bonus. Go over and you just do not get it.
+
+### What you will be asked for
+
+Phase one is input and output: read three readings from the relay and report them in the exact format ARCHON expects. Phase two adds a function with a return value, because a report nobody can verify is not a report.
+
+Take a breath, re-read the format strings carefully, and engage when you are ready.`,
+      objectives: [
+        'Read several values from `std::cin` in one statement',
+        'Produce output that matches an exact specification',
+        'Define a function with parameters and a return value, and call it',
+      ],
+      boss: {
+        name: 'The Mute Relay',
+        threat: 'Three readings, one console, and a format it will not negotiate on.',
+        hull: 3,
+        parSeconds: 420,
+        victory:
+          'The relay answers. Somewhere four decks up, a speaker crackles and ARCHON hears its own voice for the first time since the fracture.',
+        phases: [
+          {
+            name: 'Carrier wave',
+            brief:
+              'Read the relay id, the core temperature and the shield level from stdin — in that order — and report all three, one per line.',
+            challenge: {
+              starter: `#include <iostream>
+
+int main()
+{
+    // Read three integers from stdin: relay id, core temperature, shield level.
+    // Then print, on three lines:
+    //   Relay <id> online
+    //   Core <temp> C
+    //   Shields <shields>%
+
+    return 0;
+}
+`,
+              solution: `#include <iostream>
+
+int main()
+{
+    int relayId {};
+    int coreTemp {};
+    int shields {};
+    std::cin >> relayId >> coreTemp >> shields;
+
+    std::cout << "Relay " << relayId << " online\\n";
+    std::cout << "Core " << coreTemp << " C\\n";
+    std::cout << "Shields " << shields << "%\\n";
+
+    return 0;
+}
+`,
+              tests: [
+                {
+                  name: 'Nominal readings',
+                  stdin: '7 91 0',
+                  expected: 'Relay 7 online\nCore 91 C\nShields 0%',
+                  match: 'lines',
+                  failureHint:
+                    'Three lines, in the order id / temperature / shields. Mind the capital letters and the % sign.',
+                },
+                {
+                  name: 'A relay under load',
+                  stdin: '12 305 64',
+                  expected: 'Relay 12 online\nCore 305 C\nShields 64%',
+                  match: 'lines',
+                  failureHint:
+                    'The values come from stdin — nothing in the output should be hard-coded.',
+                },
+              ],
+              sourceRules: [
+                {
+                  description: 'reads the readings from `std::cin`',
+                  pattern: 'std::cin\\s*>>',
+                  mustMatch: true,
+                  violationMessage:
+                    'The readings arrive on stdin. Pull them in with `std::cin >> relayId >> coreTemp >> shields;`.',
+                },
+              ],
+              hints: [
+                'One statement can read all three: `std::cin >> relayId >> coreTemp >> shields;`.',
+                "End every line with `'\\\\n'` — the grader compares line by line.",
+                'The `%` is a plain character in the output, not a format specifier.',
+              ],
+            },
+          },
+          {
+            name: 'Checksum',
+            brief:
+              'ARCHON will not trust a report it cannot verify. Add a fourth line carrying a checksum, computed by a function of its own.',
+            challenge: {
+              starter: `#include <iostream>
+
+int main()
+{
+    // Keep the three report lines from phase one, then add a fourth:
+    //   Checksum <value>
+    // where <value> comes from a function
+    //   int checksum(int a, int b, int c)
+    // returning a + b * 2 + c * 3.
+
+    return 0;
+}
+`,
+              solution: `#include <iostream>
+
+int checksum(int a, int b, int c)
+{
+    return a + b * 2 + c * 3;
+}
+
+int main()
+{
+    int relayId {};
+    int coreTemp {};
+    int shields {};
+    std::cin >> relayId >> coreTemp >> shields;
+
+    std::cout << "Relay " << relayId << " online\\n";
+    std::cout << "Core " << coreTemp << " C\\n";
+    std::cout << "Shields " << shields << "%\\n";
+    std::cout << "Checksum " << checksum(relayId, coreTemp, shields) << '\\n';
+
+    return 0;
+}
+`,
+              tests: [
+                {
+                  name: 'Nominal readings, verified',
+                  stdin: '7 91 0',
+                  expected: 'Relay 7 online\nCore 91 C\nShields 0%\nChecksum 189',
+                  match: 'lines',
+                  failureHint: '7 + 91 * 2 + 0 * 3 is 189. Multiplication happens before addition.',
+                },
+                {
+                  name: 'A relay under load, verified',
+                  stdin: '12 305 64',
+                  expected: 'Relay 12 online\nCore 305 C\nShields 64%\nChecksum 814',
+                  match: 'lines',
+                  failureHint: '12 + 305 * 2 + 64 * 3 is 814.',
+                },
+              ],
+              sourceRules: [
+                {
+                  description: 'defines a `checksum` function',
+                  pattern: 'int\\s+checksum\\s*\\(',
+                  mustMatch: true,
+                  violationMessage:
+                    'Define `int checksum(int a, int b, int c)` above `main`. The point of the phase is the function, not the arithmetic.',
+                },
+                {
+                  description: 'calls `checksum` instead of inlining the sum',
+                  pattern: 'checksum\\s*\\(\\s*\\w+\\s*,',
+                  mustMatch: true,
+                  violationMessage:
+                    'Call your function — `checksum(relayId, coreTemp, shields)` — rather than repeating the formula inside `std::cout`.',
+                },
+              ],
+              hints: [
+                'A function that gives a value back is declared by its return type: `int checksum(int a, int b, int c)`.',
+                'Define it *above* `main`, or `main` will not know the name yet.',
+                'You can call it straight inside the output: `std::cout << "Checksum " << checksum(a, b, c) << \'\\\\n\';`',
+              ],
+            },
+          },
+        ],
+      },
+    },
   ],
 };

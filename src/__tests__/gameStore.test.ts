@@ -150,3 +150,119 @@ describe('the store', () => {
     expect(useGameStore.getState().playerName).toHaveLength(24);
   });
 });
+
+const bossMission = CURRICULUM.flatMap((z) => z.missions).find((m) => m.kind === 'boss')!;
+
+describe('streaks', () => {
+  beforeEach(() => {
+    useGameStore.getState().resetProgress();
+  });
+
+  it('grows on clean clears and resets on a retry', () => {
+    const store = () => useGameStore.getState();
+    store().completeMission(zone0.missions[0].id, { attempts: 1, hintsUsed: 0 });
+    store().completeMission(zone0.missions[1].id, { attempts: 1, hintsUsed: 0 });
+    expect(store().streak).toBe(2);
+
+    store().completeMission(zone0.missions[2].id, { attempts: 4, hintsUsed: 0 });
+    expect(store().streak).toBe(0);
+  });
+
+  it('resets on a hint as well', () => {
+    useGameStore.getState().completeMission(zone0.missions[0].id, { attempts: 1, hintsUsed: 0 });
+    useGameStore.getState().completeMission(zone0.missions[1].id, { attempts: 1, hintsUsed: 2 });
+    expect(useGameStore.getState().streak).toBe(0);
+  });
+
+  it('remembers the best streak after it breaks', () => {
+    const ids = zone0.missions.map((m) => m.id);
+    for (const id of ids) {
+      useGameStore.getState().completeMission(id, { attempts: 1, hintsUsed: 0 });
+    }
+    const best = useGameStore.getState().bestStreak;
+    expect(best).toBe(ids.length);
+
+    useGameStore.getState().completeMission(zone1.missions[0].id, { attempts: 3, hintsUsed: 0 });
+    expect(useGameStore.getState().streak).toBe(0);
+    expect(useGameStore.getState().bestStreak).toBe(best);
+  });
+
+  it('multiplies the award once the streak pays', () => {
+    const store = () => useGameStore.getState();
+    const ids = zone0.missions.map((m) => m.id);
+    const results = ids.map((id) => store().completeMission(id, { attempts: 1, hintsUsed: 0 }));
+
+    const third = results[2];
+    expect(third.comboMultiplier).toBeGreaterThan(1);
+    const mission = zone0.missions[2];
+    expect(third.xpAwarded).toBeGreaterThan(mission.xp);
+  });
+
+  it('leaves the streak alone when the mission was already complete', () => {
+    const id = zone0.missions[0].id;
+    useGameStore.getState().completeMission(id, { attempts: 1, hintsUsed: 0 });
+    useGameStore.getState().completeMission(id, { attempts: 9, hintsUsed: 9 });
+    expect(useGameStore.getState().streak).toBe(1);
+  });
+});
+
+describe('completeBoss', () => {
+  beforeEach(() => {
+    useGameStore.getState().resetProgress();
+  });
+
+  const clean = {
+    hull: 3,
+    hullMax: 3,
+    elapsedSeconds: 60,
+    parSeconds: bossMission.boss!.parSeconds,
+    restarts: 0,
+  };
+
+  it('records the clear and pays for it', () => {
+    const result = useGameStore.getState().completeBoss(bossMission.id, clean);
+    expect(result.alreadyComplete).toBe(false);
+    expect(result.xpAwarded).toBeGreaterThan(0);
+    expect(result.award?.flawless).toBe(true);
+
+    const state = useGameStore.getState();
+    expect(state.missions[bossMission.id]).toBeDefined();
+    expect(state.bossRecords[bossMission.id].hull).toBe(3);
+    expect(state.xp).toBe(result.xpAwarded);
+  });
+
+  it('never pays twice', () => {
+    useGameStore.getState().completeBoss(bossMission.id, clean);
+    const xp = useGameStore.getState().xp;
+    const second = useGameStore.getState().completeBoss(bossMission.id, clean);
+    expect(second.alreadyComplete).toBe(true);
+    expect(useGameStore.getState().xp).toBe(xp);
+  });
+
+  it('extends a streak only when the hull held', () => {
+    useGameStore.getState().completeMission(zone0.missions[0].id, { attempts: 1, hintsUsed: 0 });
+    useGameStore.getState().completeBoss(bossMission.id, clean);
+    expect(useGameStore.getState().streak).toBe(2);
+  });
+
+  it('does not break a streak when the fight was costly', () => {
+    useGameStore.getState().completeMission(zone0.missions[0].id, { attempts: 1, hintsUsed: 0 });
+    useGameStore.getState().completeBoss(bossMission.id, { ...clean, hull: 1, restarts: 2 });
+    expect(useGameStore.getState().streak).toBe(1);
+  });
+
+  it('earns the boss badges', () => {
+    useGameStore.getState().completeBoss(bossMission.id, clean);
+    const badges = useGameStore.getState().badges;
+    expect(badges).toContain('boss-slayer');
+    expect(badges).toContain('untouched');
+    expect(badges).toContain('inside-par');
+  });
+
+  it('ignores a mission that is not a boss', () => {
+    const result = useGameStore.getState().completeBoss(zone0.missions[0].id, clean);
+    expect(result.xpAwarded).toBe(0);
+    expect(result.award).toBeNull();
+    expect(useGameStore.getState().xp).toBe(0);
+  });
+});

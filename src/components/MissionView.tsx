@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Mission, Zone } from '@/curriculum/types';
 import { useGameStore } from '@/state/gameStore';
+import type { BossOutcome } from '@/state/progression';
 import { Markdown } from './Markdown';
 import { ConceptCheck } from './ConceptCheck';
 import { CodeChallengeView } from './CodeChallengeView';
+import { BossFightView } from './BossFightView';
 
 export interface MissionViewProps {
   zone: Zone;
@@ -26,6 +28,7 @@ const KIND_LABEL: Record<Mission['kind'], string> = {
   concept: 'Concept check',
   code: 'Code challenge',
   briefing: 'Briefing',
+  boss: 'Boss fight',
 };
 
 export function MissionView({
@@ -38,8 +41,10 @@ export function MissionView({
 }: MissionViewProps) {
   const record = useGameStore((s) => s.missions[mission.id]);
   const draft = useGameStore((s) => s.drafts[mission.id]);
+  const drafts = useGameStore((s) => s.drafts);
   const saveDraft = useGameStore((s) => s.saveDraft);
   const completeMission = useGameStore((s) => s.completeMission);
+  const completeBoss = useGameStore((s) => s.completeBoss);
   const registerCompile = useGameStore((s) => s.registerCompile);
 
   const alreadySolved = Boolean(record);
@@ -74,6 +79,14 @@ export function MissionView({
       if (!result.alreadyComplete) onReward(result);
     },
     [completeMission, mission.id, onReward],
+  );
+
+  const handleBossCleared = useCallback(
+    (outcome: BossOutcome) => {
+      const result = completeBoss(mission.id, outcome);
+      if (!result.alreadyComplete) onReward(result);
+    },
+    [completeBoss, mission.id, onReward],
   );
 
   const handleBriefingComplete = useCallback(() => {
@@ -169,6 +182,17 @@ export function MissionView({
               alreadySolved={alreadySolved}
               onSolved={handleSolved}
               onCompile={registerCompile}
+            />
+          ) : mission.kind === 'boss' && mission.boss ? (
+            <BossFightView
+              key={mission.id}
+              missionId={mission.id}
+              boss={mission.boss}
+              alreadyCleared={alreadySolved}
+              onCleared={handleBossCleared}
+              onCompile={registerCompile}
+              drafts={drafts}
+              onSaveDraft={saveDraft}
             />
           ) : mission.kind === 'concept' && mission.questions ? (
             <ConceptCheck

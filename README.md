@@ -10,13 +10,15 @@ explanation for every answer) and **Code Challenges**, where you write C++ in an
 editor and it is compiled by a real **clang** — in a Web Worker, on your machine, with no
 server anywhere.
 
-- **133 missions** across **20 zones** — 67 of them hands-on code challenges
+- **138 missions** across **20 zones** — 67 hands-on code challenges, plus **5 boss fights**
+  that close a zone under a clock, with hull integrity and hints that cost you something
 - **Real compilation**: clang + wasm-ld + libc++ running as WebAssembly, offline after the
   first load
 - **Plain-language errors**: compiler diagnostics are translated into something a beginner
   can act on, with the raw message one click away
 - **Progression**: XP, 21 ranks, Code Crystals, zone badges and achievements, all saved in
   `localStorage`
+- **Streaks**: clear missions first-try with no hints and a combo multiplier builds, up to ×1.75
 
 ---
 
@@ -37,7 +39,7 @@ That is the whole setup. There is no backend, no database and no API key.
 | `npm test` | Unit tests (Vitest) — engine, state, markdown and curriculum integrity |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run verify:toolchain` | Boot the in-browser compiler and smoke-test it end to end |
-| `npm run verify:curriculum` | Compile and run **every** reference solution against its own tests |
+| `npm run verify:curriculum` | Compile and run **every** reference solution against its own tests, boss phases included |
 
 The two `verify:*` scripts drive a real browser and need Playwright, which is deliberately
 not a project dependency because it downloads a browser:
@@ -121,6 +123,8 @@ once the previous one is 70% complete.
 | Chapter 17 | `std::array` and C-style Arrays | The Fixed Lattice | 6 |
 | Chapter 18 | Iterators and Algorithms | The Algorithm Spire | 6 |
 | Chapter 19+ | Dynamic memory, operator overloading, inheritance, virtual functions, smart pointers, move semantics, `std::optional` | The Core Sanctum | 8 |
+
+Zones 1 to 5 end in a **boss fight**, and the rest will follow the same pattern.
 
 ---
 
@@ -210,6 +214,27 @@ Mission content is data, so adding one needs no UI changes:
    starter does not.
 4. `npm run verify:curriculum` proves the solution actually compiles and passes its tests.
 
+### Adding a boss fight
+
+A boss is a mission with `kind: 'boss'` and a `boss` field instead of `challenge`. It holds a
+name, a one-line threat, a starting `hull`, a `parSeconds` target time, a victory line, and two
+or more `phases` — each of which is an ordinary `CodeChallenge`, so the editor, the compiler
+pipeline and the grader are reused untouched.
+
+What changes is the shell around them, in `BossFightView`:
+
+- **Hull integrity.** A failed submission costs a point, and so does revealing a hint. Hitting
+  zero restarts the fight from phase one; it never takes away progress already earned, only the
+  bonus. Hull is the only place in the game where help is priced.
+- **The clock does not fail you.** Finishing inside par pays a bonus and going over simply does
+  not. A hard timer would be teaching speed rather than C++.
+- **The award.** `bossAward` in `state/progression.ts` pays for hull left and for beating par,
+  and docks each restart, with the same 40% floor ordinary missions have.
+
+The unit tests assert that each boss is the last mission in its zone, that it has at least two
+phases and two points of hull, and that its briefing actually tells the player what a hint will
+cost — a priced mechanic the player cannot see is just a punishment.
+
 A `SourceRule` is how a mission insists on the technique it is teaching — "uses a
 range-based for loop", "no raw `delete`" — rather than accepting any program whose output
 happens to match. Patterns run against a copy of the source with comments and string bodies
@@ -223,6 +248,10 @@ blanked out, so a keyword inside a comment never satisfies or violates a rule.
   `scrolls-of-syntax:save-v1`. There is no account and nothing is uploaded.
 - **XP is earned, not farmed.** The award drops 10% per extra attempt and per hint revealed,
   capped at 30% each and floored at 40% of the mission's value — persistence always pays.
+- **Streaks reward mastery, not speed.** A streak counts consecutive missions cleared on the
+  first submission with no hints; three in a row starts a multiplier that tops out at ×1.75. A
+  boss clear extends a streak only when the hull held, and never breaks one — surviving a hard
+  fight should not cost a good run.
 - **No media downloads.** The nebula, starfield, glow, shake and scan effects are CSS. The
   only large asset is the compiler itself, and `prefers-reduced-motion` turns the animation
   off.
