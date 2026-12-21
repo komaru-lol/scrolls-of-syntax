@@ -16,7 +16,11 @@ export type MissionKind =
   /** Pure narrative beat — no assessment, awards a small XP stipend. */
   | 'briefing'
   /** Timed, multi-phase fight that closes a zone. Hull integrity, no free hints. */
-  | 'boss';
+  | 'boss'
+  /** Predict what a program prints, then watch the real compiler answer. */
+  | 'predict'
+  /** Step through a running program's stack and heap, then answer for it. */
+  | 'memory';
 
 export type ConceptQuestionKind = 'choice' | 'fill' | 'multi';
 
@@ -96,6 +100,76 @@ export interface CodeChallenge {
   mainTakesArgs?: boolean;
 }
 
+/** One stop on a memory walk, tied to a snapshot the program emits. */
+export interface WalkStep {
+  /** Must match a `MV_SNAPSHOT` label in the walk's program, exactly. */
+  label: string;
+  /** What to notice in the diagram at this point. */
+  note: string;
+}
+
+/**
+ * A program whose stack and heap the player steps through.
+ *
+ * The diagram is not drawn from a description someone wrote — the program is
+ * instrumented (see `engine/memview.ts`) and reports its own addresses and
+ * values as it runs, so what is on screen is what actually happened. The walk
+ * ends in concept questions, because watching something is not the same as
+ * having understood it.
+ */
+export interface MemoryWalk {
+  /** What the walk is about, in a few words. */
+  subject: string;
+  /** One line of framing. */
+  premise: string;
+  /** The instrumented program. Verified by `verify:curriculum`. */
+  code: string;
+  /** One per snapshot, in order. */
+  steps: WalkStep[];
+  /** Answered after the last step. */
+  questions: ConceptQuestion[];
+}
+
+/**
+ * One program in a prediction duel.
+ *
+ * The player reads the code, writes down what they think it prints, and only
+ * then is it compiled and run for real. Getting it wrong is the point: a wrong
+ * prediction is a mental model disagreeing with the language out loud, which is
+ * far more useful than the same misconception sitting quietly unexamined.
+ */
+export interface PredictRound {
+  id: string;
+  /** The program, run exactly as written. */
+  code: string;
+  /** Fed to the program's stdin. A trailing newline is added automatically. */
+  stdin?: string;
+  /**
+   * Exactly what the program prints. `verify:curriculum` compiles the program
+   * and fails if this is not what actually comes out, so it cannot rot.
+   */
+  output: string;
+  /** The misconception the round is aimed at, in a few words. */
+  trap: string;
+  /** Why it prints that. Shown after the reveal, right or wrong. */
+  explanation: string;
+  /** Optional nudge, available before committing to a prediction. */
+  hint?: string;
+}
+
+/**
+ * A run of prediction rounds against one opponent. Nothing here is
+ * multiple-choice: the player types the output they expect and it is compared
+ * with what a real clang produces.
+ */
+export interface PredictionDuel {
+  /** In-fiction name of what you are reading against. */
+  opponent: string;
+  /** One line of framing, shown under the name. */
+  premise: string;
+  rounds: PredictRound[];
+}
+
 /**
  * One stage of a boss fight. Each stage is an ordinary code challenge, so the
  * editor, the compiler pipeline and the grader are reused unchanged — what
@@ -151,6 +225,8 @@ export interface Mission {
   questions?: ConceptQuestion[];
   challenge?: CodeChallenge;
   boss?: BossFight;
+  duel?: PredictionDuel;
+  walk?: MemoryWalk;
 }
 
 export interface Badge {

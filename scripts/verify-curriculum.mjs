@@ -46,10 +46,16 @@ await page.goto(URL_BASE, { waitUntil: 'networkidle' });
 console.log('Compiling every reference solution — this takes several minutes.');
 
 const report = await page.evaluate(async () => {
-  const [{ ALL_CHALLENGES }, { compiler }, { gradeChallenge }] = await Promise.all([
+  const [
+    { ALL_CHALLENGES, ALL_PREDICT_ROUNDS, ALL_MEMORY_WALKS },
+    { compiler },
+    { gradeChallenge },
+    { instrument, parseTrace },
+  ] = await Promise.all([
     import('/src/curriculum/index.ts'),
     import('/src/engine/compiler.ts'),
     import('/src/engine/grading.ts'),
+    import('/src/engine/memview.ts'),
   ]);
 
   // Every challenge in the game, boss phases included.
@@ -109,14 +115,98 @@ const report = await page.evaluate(async () => {
     checked += 1;
   }
 
-  return { checked, total: entries.length, failures };
+  // A prediction round declares what its program prints. If that is wrong, the
+  // mission teaches a falsehood with complete confidence, so it is checked the
+  // same way: run the program and compare byte for byte.
+  for (const entry of ALL_PREDICT_ROUNDS) {
+    const label = { id: entry.key, zone: entry.zoneId, title: entry.label };
+    try {
+      const result = await compiler.run({
+        source: entry.round.code,
+        stdin: entry.round.stdin === undefined ? undefined : `${entry.round.stdin}\n`,
+      });
+      if (!result.ok) {
+        failures.push({
+          ...label,
+          kind: 'predict-build',
+          detail:
+            (result.diagnostics ?? []).map((d) => `${d.line ?? '?'}: ${d.message}`).join('\n') ||
+            result.stderr?.slice(0, 800),
+        });
+      } else if (result.stdout !== entry.round.output) {
+        failures.push({
+          ...label,
+          kind: 'predict-output',
+          tests: [
+            {
+              name: 'declared output',
+              expected: entry.round.output,
+              actual: result.stdout,
+              reason: 'The round claims an output the program does not produce.',
+            },
+          ],
+        });
+      }
+    } catch (error) {
+      failures.push({ ...label, kind: 'error', detail: String(error) });
+    }
+    checked += 1;
+  }
+
+  // A memory walk's notes are written against snapshots in the order they are
+  // reached, which source order does not tell you — a helper defined above
+  // `main` has its snapshots written first and run last. So the walk is run and
+  // the emitted labels are compared with the declared steps, in sequence.
+  for (const entry of ALL_MEMORY_WALKS) {
+    const label = { id: entry.key, zone: entry.zoneId, title: entry.label };
+    try {
+      const result = await compiler.run({ source: instrument(entry.walk.code) });
+      if (!result.ok) {
+        failures.push({
+          ...label,
+          kind: 'walk-build',
+          detail:
+            (result.diagnostics ?? []).map((d) => `${d.line ?? '?'}: ${d.message}`).join('\n') ||
+            result.stderr?.slice(0, 800),
+        });
+      } else {
+        const emitted = parseTrace(result.stdout).snapshots.map((snapshot) => snapshot.label);
+        const declared = entry.walk.steps.map((step) => step.label);
+        const same =
+          emitted.length === declared.length && emitted.every((item, i) => item === declared[i]);
+        if (!same) {
+          failures.push({
+            ...label,
+            kind: 'walk-steps',
+            tests: [
+              {
+                name: 'step order',
+                expected: declared.join(' | '),
+                actual: emitted.join(' | '),
+                reason: 'The walk\u2019s steps do not match the snapshots the program emits.',
+              },
+            ],
+          });
+        }
+      }
+    } catch (error) {
+      failures.push({ ...label, kind: 'error', detail: String(error) });
+    }
+    checked += 1;
+  }
+
+  return {
+    checked,
+    total: entries.length + ALL_PREDICT_ROUNDS.length + ALL_MEMORY_WALKS.length,
+    failures,
+  };
 });
 
 await browser.close();
 
 writeFileSync(REPORT, `${JSON.stringify(report, null, 2)}\n`);
 
-console.log(`\nChecked ${report.checked}/${report.total} challenges (boss phases included).`);
+console.log(`\nChecked ${report.checked}/${report.total} challenges, prediction rounds and memory walks.`);
 console.log(`Failures: ${report.failures.length}  (full report: ${REPORT})`);
 
 for (const failure of report.failures) {

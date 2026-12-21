@@ -1,4 +1,4 @@
-import type { Badge, CodeChallenge, Mission, Zone } from './types';
+import type { Badge, CodeChallenge, MemoryWalk, Mission, PredictRound, Zone } from './types';
 
 import { zone00 } from './zones/zone00';
 import { zone01 } from './zones/zone01';
@@ -111,6 +111,65 @@ export const ALL_CHALLENGES: readonly ChallengeEntry[] = CURRICULUM.flatMap((zon
     return [];
   }),
 );
+
+/**
+ * Every prediction round in the game. `verify:curriculum` compiles each one and
+ * checks that the declared output is what the program actually prints — a round
+ * whose answer is wrong teaches the wrong thing with total confidence.
+ */
+export interface PredictRoundEntry {
+  key: string;
+  zoneId: string;
+  missionId: string;
+  label: string;
+  round: PredictRound;
+}
+
+export const ALL_PREDICT_ROUNDS: readonly PredictRoundEntry[] = CURRICULUM.flatMap((zone) =>
+  zone.missions.flatMap<PredictRoundEntry>((mission) =>
+    mission.kind === 'predict' && mission.duel
+      ? mission.duel.rounds.map((round) => ({
+          key: round.id,
+          zoneId: zone.id,
+          missionId: mission.id,
+          label: `${mission.title} — ${round.trap}`,
+          round,
+        }))
+      : [],
+  ),
+);
+
+/** Every memory walk, for the structural tests and `verify:curriculum`. */
+export interface MemoryWalkEntry {
+  key: string;
+  zoneId: string;
+  label: string;
+  walk: MemoryWalk;
+}
+
+export const ALL_MEMORY_WALKS: readonly MemoryWalkEntry[] = CURRICULUM.flatMap((zone) =>
+  zone.missions.flatMap<MemoryWalkEntry>((mission) =>
+    mission.kind === 'memory' && mission.walk
+      ? [{ key: mission.id, zoneId: zone.id, label: mission.title, walk: mission.walk }]
+      : [],
+  ),
+);
+
+/**
+ * The labels a walk's program emits, in order, read straight out of its source.
+ * The walk's `steps` have to line up with these exactly, or a note would be
+ * attached to the wrong picture.
+ */
+export function snapshotLabels(code: string): string[] {
+  const labels: string[] = [];
+  const pattern = /MV_SNAPSHOT\(\s*"((?:[^"\\]|\\.)*)"\s*\)/g;
+  let match = pattern.exec(code);
+  while (match !== null) {
+    labels.push(match[1].replace(/\\(.)/g, '$1'));
+    match = pattern.exec(code);
+  }
+  return labels;
+}
 
 /** Total XP obtainable from mission completions (before penalties). */
 export const TOTAL_MISSION_XP: number = ALL_MISSIONS.reduce((sum, mission) => sum + mission.xp, 0);

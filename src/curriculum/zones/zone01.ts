@@ -783,6 +783,123 @@ int main()
       },
     },
     {
+      id: 'z01-duel',
+      title: 'Read It Before You Run It',
+      lesson: 'Chapter 1 — prediction duel',
+      kind: 'predict',
+      xp: 110,
+      tagline: 'ARCHON wants to know whether you are reading the code or just hoping.',
+      briefing: `There is one habit that separates people who get good at C++ quickly from people who do not, and it is this: **decide what the program will print before you run it.**
+
+It sounds like extra work. It is the opposite. When you run first and read after, a surprising result just gets patched until the output looks right, and whatever you misunderstood stays misunderstood. When you predict first, a surprise is *information* — it tells you precisely which of your beliefs about the language is wrong, while you still remember what you believed.
+
+### How a duel works
+
+You will be shown four short programs. For each one you type the output you expect, and then the real clang in this browser compiles and runs it, and your answer is put next to the truth.
+
+- **Getting one wrong is fine and useful.** The duel pays most of its XP regardless; the bonus is for a clean sweep.
+- Leading and trailing spaces are forgiven. The lines themselves are not.
+- Every explanation is shown whether you were right or wrong, because being right for the wrong reason is worth catching too.
+
+Read each program line by line. Do not skim.`,
+      objectives: [
+        'Trace a short program by hand before running it',
+        'Tell integer division from floating-point division on sight',
+        'Explain why a copy is not a link to the thing it was copied from',
+      ],
+      duel: {
+        opponent: 'ARCHON, running a comprehension check',
+        premise: 'Four programs. Say what each one prints before it is allowed to run.',
+        rounds: [
+          {
+            id: 'z01-duel-r1',
+            code: `#include <iostream>
+
+int main()
+{
+    std::cout << 7 / 2 << '\\n';
+    std::cout << 7 % 2 << '\\n';
+
+    return 0;
+}
+`,
+            output: '3\n1\n',
+            trap: 'Integer division throws the remainder away',
+            explanation: `Both operands of \`7 / 2\` are \`int\`, so C++ does **integer** division: the result is an \`int\`, and the fractional part is discarded rather than rounded. 3.5 becomes 3, and 7 / 2 with a *negative* numerator would truncate toward zero as well.
+
+The remainder has not vanished — \`%\` is how you ask for it. \`7 / 2\` and \`7 % 2\` together tell you that 7 is two twos with one left over.`,
+            hint: 'Neither operand is a floating-point number. What type can the answer possibly be?',
+          },
+          {
+            id: 'z01-duel-r2',
+            code: `#include <iostream>
+
+int main()
+{
+    std::cout << 7 / 2.0 << '\\n';
+    std::cout << 1.0 / 3.0 << '\\n';
+
+    return 0;
+}
+`,
+            output: '3.5\n0.333333\n',
+            trap: 'One floating-point operand changes the whole operation',
+            explanation: `\`2.0\` is a \`double\`, so the \`int\` 7 is converted to \`double\` before the division and the result is \`3.5\`. A single \`.0\` is the whole difference between this round and the last one.
+
+The second line is the one people get half right. The value is 0.3333… repeating, but \`std::cout\` prints floating-point numbers to **six significant digits** by default, so it comes out as \`0.333333\` — not the full value, and not rounded to fewer digits either.`,
+            hint: 'The first line is easy. For the second, ask how many digits `std::cout` shows by default.',
+          },
+          {
+            id: 'z01-duel-r3',
+            code: `#include <iostream>
+
+void chargeUp(int cells)
+{
+    cells = cells + 10;
+    std::cout << "inside " << cells << '\\n';
+}
+
+int main()
+{
+    int cells { 5 };
+    chargeUp(cells);
+    std::cout << "outside " << cells << '\\n';
+
+    return 0;
+}
+`,
+            output: 'inside 15\noutside 5\n',
+            trap: 'A parameter is a copy, not the caller\'s variable',
+            explanation: `\`chargeUp\` takes its parameter **by value**, which means \`cells\` inside the function is a brand-new variable holding a copy of 5. Assigning to it changes the copy and nothing else, so \`main\`'s \`cells\` is still 5 when the function returns.
+
+The two variables sharing a name makes it feel like they must be connected. They are not — the name inside the function is simply hiding the outer one for the length of the call. Changing the caller's variable needs a reference or a pointer, which is what the Mirror Deck is about.`,
+            hint: 'How many variables called `cells` exist while the function is running?',
+          },
+          {
+            id: 'z01-duel-r4',
+            code: `#include <iostream>
+
+int main()
+{
+    int x { 5 };
+    int y { x };
+    x = 10;
+
+    std::cout << x << ' ' << y << '\\n';
+
+    return 0;
+}
+`,
+            output: '10 5\n',
+            trap: 'Initializing from a variable copies its value, once',
+            explanation: `\`int y { x };\` reads the value \`x\` has **at that moment** and puts a copy of it into \`y\`. It does not record that \`y\` came from \`x\`, and it does not keep them in step afterwards. Changing \`x\` on the next line leaves \`y\` exactly where it was.
+
+Spreadsheets train the opposite intuition — a cell with \`=A1\` in it does follow A1 around — and that intuition is worth unlearning early. In C++ a variable is a box with a value in it, not a formula pointing at another box.`,
+          },
+        ],
+      },
+    },
+    {
       id: 'z01-boss',
       title: 'The Mute Relay',
       lesson: 'Chapter 1 — boss fight',

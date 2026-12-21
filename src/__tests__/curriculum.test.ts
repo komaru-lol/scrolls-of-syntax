@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_CHALLENGES, ALL_MISSIONS, CURRICULUM, missionIndex, zoneIndex } from '@/curriculum';
+import {
+  ALL_CHALLENGES,
+  ALL_MISSIONS,
+  ALL_MEMORY_WALKS,
+  ALL_PREDICT_ROUNDS,
+  CURRICULUM,
+  snapshotLabels,
+  missionIndex,
+  zoneIndex,
+} from '@/curriculum';
 import { checkSourceRules } from '@/engine/grading';
 import { mainTakesArguments } from '@/engine/harness';
 
@@ -62,7 +71,7 @@ describe('curriculum structure', () => {
 });
 
 describe('concept questions', () => {
-  const questions = ALL_MISSIONS.flatMap((m) => m.questions ?? []);
+  const questions = ALL_MISSIONS.flatMap((m) => [...(m.questions ?? []), ...(m.walk?.questions ?? [])]);
 
   it('exist and have unique ids', () => {
     expect(questions.length).toBeGreaterThan(100);
@@ -255,6 +264,120 @@ describe('boss fights', () => {
     for (const mission of bosses) {
       expect(mission.briefing.toLowerCase(), mission.id).toContain('hull');
       expect(mission.briefing.toLowerCase(), mission.id).toContain('hint');
+    }
+  });
+});
+
+describe('prediction duels', () => {
+  const duels = ALL_MISSIONS.filter((m) => m.kind === 'predict');
+
+  it('exist, and only on missions declared as duels', () => {
+    expect(duels.length).toBeGreaterThan(0);
+    for (const mission of ALL_MISSIONS) {
+      expect(Boolean(mission.duel), mission.id).toBe(mission.kind === 'predict');
+    }
+  });
+
+  it('has an opponent, a premise and several rounds', () => {
+    for (const mission of duels) {
+      const duel = mission.duel!;
+      expect(duel.opponent.length, mission.id).toBeGreaterThan(0);
+      expect(duel.premise.length, mission.id).toBeGreaterThan(20);
+      expect(duel.rounds.length, mission.id).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('gives every round a unique id across the whole game', () => {
+    const ids = ALL_PREDICT_ROUNDS.map((entry) => entry.key);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('gives every round a program, an output, a trap and an explanation', () => {
+    for (const { key, round } of ALL_PREDICT_ROUNDS) {
+      expect(round.code, key).toMatch(/int\s+main\s*\(/);
+      // An empty expected output would make any blank prediction correct.
+      expect(round.output.length, key).toBeGreaterThan(0);
+      expect(round.trap.length, key).toBeGreaterThan(10);
+      expect(round.explanation.length, key).toBeGreaterThan(80);
+    }
+  });
+
+  it('declares an output that ends in a newline', () => {
+    // Every round's program ends its last line, so a prediction typed without a
+    // trailing newline still matches under line comparison.
+    for (const { key, round } of ALL_PREDICT_ROUNDS) {
+      expect(round.output.endsWith('\n'), key).toBe(true);
+    }
+  });
+
+  it('has balanced code fences and backticks in explanations', () => {
+    for (const { key, round } of ALL_PREDICT_ROUNDS) {
+      const outsideFences = round.explanation.replace(/```[\s\S]*?```/g, '');
+      expect((outsideFences.match(/`/g) ?? []).length % 2, key).toBe(0);
+    }
+  });
+});
+
+describe('memory walks', () => {
+  it('exist, and only on missions declared as walks', () => {
+    expect(ALL_MEMORY_WALKS.length).toBeGreaterThan(0);
+    for (const mission of ALL_MISSIONS) {
+      expect(Boolean(mission.walk), mission.id).toBe(mission.kind === 'memory');
+    }
+  });
+
+  it('has exactly one step per snapshot the program can emit', () => {
+    // Source order is not execution order — a helper defined above `main` has
+    // its snapshots written first and reached last — so this compares the two
+    // sets. `verify:curriculum` runs each walk and checks the *order* against
+    // the real trace, which is the only place that can be known.
+    for (const { key, walk } of ALL_MEMORY_WALKS) {
+      const labels = snapshotLabels(walk.code);
+      expect(labels.length, `${key}: the program emits no snapshots`).toBeGreaterThan(2);
+      expect(new Set(labels).size, `${key}: two snapshots share a label`).toBe(labels.length);
+      expect([...walk.steps.map((step) => step.label)].sort(), key).toEqual([...labels].sort());
+    }
+  });
+
+  it('writes a note for every step', () => {
+    for (const { key, walk } of ALL_MEMORY_WALKS) {
+      for (const step of walk.steps) {
+        expect(step.note.length, `${key}: ${step.label}`).toBeGreaterThan(40);
+      }
+    }
+  });
+
+  it('ends in questions, so the walk is not just watched', () => {
+    for (const { key, walk } of ALL_MEMORY_WALKS) {
+      expect(walk.questions.length, key).toBeGreaterThanOrEqual(3);
+      expect(walk.subject.length, key).toBeGreaterThan(10);
+      expect(walk.premise.length, key).toBeGreaterThan(20);
+    }
+  });
+
+  it('defines main and watches something', () => {
+    for (const { key, walk } of ALL_MEMORY_WALKS) {
+      expect(walk.code, key).toMatch(/int\s+main\s*\(/);
+      expect(walk.code, key).toContain('MV_WATCH');
+    }
+  });
+
+  it('stops watching a called function\u2019s locals before they die', () => {
+    // A watched variable is read at every later snapshot. One belonging to a
+    // function that has returned would be read off a dead stack frame — the
+    // walk would be committing the mistake it exists to warn about.
+    for (const { key, walk } of ALL_MEMORY_WALKS) {
+      const helpers = walk.code.split(/\n(?=[A-Za-z_][\w:<>&*\s]*\s[\w]+\s*\()/);
+      for (const helper of helpers) {
+        const signature = helper.slice(0, helper.indexOf('(')).trim();
+        if (signature === '' || signature.endsWith('main')) continue;
+        if (!helper.includes('MV_WATCH')) continue;
+        const watches = (helper.match(/MV_WATCH\(/g) ?? []).length;
+        const drops = (helper.match(/MV_DROP\(/g) ?? []).length;
+        expect(drops, `${key}: ${signature} watches ${watches} local(s) and drops ${drops}`).toBe(
+          watches,
+        );
+      }
     }
   });
 });

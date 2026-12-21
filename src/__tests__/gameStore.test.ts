@@ -266,3 +266,72 @@ describe('completeBoss', () => {
     expect(useGameStore.getState().xp).toBe(0);
   });
 });
+
+const duelMission = CURRICULUM.flatMap((z) => z.missions).find((m) => m.kind === 'predict')!;
+
+describe('completeDuel', () => {
+  beforeEach(() => {
+    useGameStore.getState().resetProgress();
+  });
+
+  const rounds = duelMission.duel!.rounds.length;
+
+  it('records the duel and pays for accuracy', () => {
+    const result = useGameStore.getState().completeDuel(duelMission.id, {
+      hits: rounds,
+      rounds,
+      hintsUsed: 0,
+    });
+    expect(result.alreadyComplete).toBe(false);
+    expect(result.duel?.perfect).toBe(true);
+    expect(useGameStore.getState().missions[duelMission.id]).toBeDefined();
+    expect(useGameStore.getState().xp).toBe(result.xpAwarded);
+  });
+
+  it('pays something even when every prediction missed', () => {
+    const result = useGameStore
+      .getState()
+      .completeDuel(duelMission.id, { hits: 0, rounds, hintsUsed: 0 });
+    expect(result.xpAwarded).toBeGreaterThan(0);
+    expect(result.duel?.perfect).toBe(false);
+  });
+
+  it('never pays twice', () => {
+    useGameStore.getState().completeDuel(duelMission.id, { hits: rounds, rounds, hintsUsed: 0 });
+    const xp = useGameStore.getState().xp;
+    const second = useGameStore
+      .getState()
+      .completeDuel(duelMission.id, { hits: rounds, rounds, hintsUsed: 0 });
+    expect(second.alreadyComplete).toBe(true);
+    expect(useGameStore.getState().xp).toBe(xp);
+  });
+
+  it('extends a streak on a clean sweep and leaves it alone otherwise', () => {
+    useGameStore.getState().completeMission(zone0.missions[0].id, { attempts: 1, hintsUsed: 0 });
+    useGameStore.getState().completeDuel(duelMission.id, { hits: rounds, rounds, hintsUsed: 0 });
+    expect(useGameStore.getState().streak).toBe(2);
+
+    useGameStore.getState().resetProgress();
+    useGameStore.getState().completeMission(zone0.missions[0].id, { attempts: 1, hintsUsed: 0 });
+    useGameStore.getState().completeDuel(duelMission.id, { hits: 1, rounds, hintsUsed: 0 });
+    expect(useGameStore.getState().streak).toBe(1);
+  });
+
+  it('earns the Oracle badge for a clean sweep only', () => {
+    useGameStore.getState().completeDuel(duelMission.id, { hits: 1, rounds, hintsUsed: 0 });
+    expect(useGameStore.getState().badges).not.toContain('oracle');
+
+    useGameStore.getState().resetProgress();
+    useGameStore.getState().completeDuel(duelMission.id, { hits: rounds, rounds, hintsUsed: 0 });
+    expect(useGameStore.getState().badges).toContain('oracle');
+  });
+
+  it('ignores a mission that is not a duel', () => {
+    const result = useGameStore
+      .getState()
+      .completeDuel(zone0.missions[0].id, { hits: 1, rounds: 1, hintsUsed: 0 });
+    expect(result.xpAwarded).toBe(0);
+    expect(result.duel).toBeNull();
+    expect(useGameStore.getState().xp).toBe(0);
+  });
+});

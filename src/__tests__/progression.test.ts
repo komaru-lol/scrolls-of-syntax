@@ -3,6 +3,7 @@ import {
   awardFor,
   bossAward,
   COMBO_TIERS,
+  duelAward,
   comboLabelFor,
   comboMultiplierFor,
   extendsStreak,
@@ -151,5 +152,38 @@ describe('bossAward', () => {
   it('treats a zero par time as untimed rather than instantly late', () => {
     const award = bossAward(100, { ...base, parSeconds: 0 });
     expect(award.underPar).toBe(false);
+  });
+});
+
+describe('duelAward', () => {
+  it('pays a premium for a clean sweep', () => {
+    const perfect = duelAward(100, { hits: 4, rounds: 4, hintsUsed: 0 });
+    expect(perfect.perfect).toBe(true);
+    expect(perfect.accuracy).toBe(1);
+    expect(perfect.xp).toBeGreaterThan(100);
+  });
+
+  it('still pays well for a duel the player got wrong', () => {
+    // Being wrong is the mechanism, so the floor is deliberately generous.
+    const missed = duelAward(100, { hits: 0, rounds: 4, hintsUsed: 0 });
+    expect(missed.xp).toBe(50);
+    expect(missed.perfect).toBe(false);
+  });
+
+  it('rises with accuracy', () => {
+    const steps = [0, 1, 2, 3, 4].map((hits) => duelAward(100, { hits, rounds: 4, hintsUsed: 0 }).xp);
+    for (let i = 1; i < steps.length; i++) expect(steps[i]).toBeGreaterThan(steps[i - 1]);
+  });
+
+  it('docks hints, and a hint costs the clean sweep', () => {
+    const hinted = duelAward(100, { hits: 4, rounds: 4, hintsUsed: 2 });
+    expect(hinted.perfect).toBe(false);
+    expect(hinted.xp).toBeLessThan(duelAward(100, { hits: 4, rounds: 4, hintsUsed: 0 }).xp);
+  });
+
+  it('clamps nonsense input instead of trusting it', () => {
+    expect(duelAward(100, { hits: 9, rounds: 4, hintsUsed: 0 }).accuracy).toBe(1);
+    expect(duelAward(100, { hits: -3, rounds: 4, hintsUsed: 0 }).accuracy).toBe(0);
+    expect(duelAward(100, { hits: 0, rounds: 0, hintsUsed: 0 }).xp).toBeGreaterThan(0);
   });
 });
