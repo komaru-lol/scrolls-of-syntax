@@ -10,8 +10,9 @@ explanation for every answer) and **Code Challenges**, where you write C++ in an
 editor and it is compiled by a real **clang** — in a Web Worker, on your machine, with no
 server anywhere.
 
-- **138 missions** across **20 zones** — 67 hands-on code challenges, plus **5 boss fights**
-  that close a zone under a clock, with hull integrity and hints that cost you something
+- **142 missions** across **20 zones** — 67 hands-on code challenges, **5 boss fights** that
+  close a zone under a clock, and **4 prediction duels** where you say what a program prints
+  before a real clang is allowed to answer
 - **Real compilation**: clang + wasm-ld + libc++ running as WebAssembly, offline after the
   first load
 - **Plain-language errors**: compiler diagnostics are translated into something a beginner
@@ -124,7 +125,8 @@ once the previous one is 70% complete.
 | Chapter 18 | Iterators and Algorithms | The Algorithm Spire | 6 |
 | Chapter 19+ | Dynamic memory, operator overloading, inheritance, virtual functions, smart pointers, move semantics, `std::optional` | The Core Sanctum | 8 |
 
-Zones 1 to 5 end in a **boss fight**, and the rest will follow the same pattern.
+Zones 1 to 5 end in a **boss fight**. Zones 1, 4, 6 and 8 also carry a **prediction duel**,
+placed where that chapter's misconceptions are thickest. The rest will follow the same pattern.
 
 ---
 
@@ -181,7 +183,7 @@ learning to read it is part of the point.
 ```
 src/
   curriculum/          mission content as plain, type-checked data
-    types.ts           Zone / Mission / ConceptQuestion / CodeChallenge
+    types.ts           Zone / Mission / ConceptQuestion / CodeChallenge / BossFight / PredictionDuel
     zones/zoneNN.ts    one file per learncpp chapter
     index.ts           ordered curriculum + id lookups
   engine/              everything that touches the compiler
@@ -235,6 +237,32 @@ The unit tests assert that each boss is the last mission in its zone, that it ha
 phases and two points of hull, and that its briefing actually tells the player what a hint will
 cost — a priced mechanic the player cannot see is just a punishment.
 
+### Adding a prediction duel
+
+A duel is a mission with `kind: 'predict'` and a `duel` field: an opponent, a premise, and
+three or more `rounds`. Each round is a short program, the output it produces, the
+misconception it is aimed at, and an explanation.
+
+The player types the output they expect, and only then is the program compiled and run for
+real, with their answer put next to the truth. Predicting before running is the single habit
+that turns a surprising result into information rather than something to patch around — so
+getting a round wrong is the mechanism, not a failure, and `duelAward` keeps the floor at 50%
+of the mission's value with the bonus reserved for a clean sweep.
+
+Two details worth knowing before writing one:
+
+- **The declared `output` is checked.** `verify:curriculum` compiles each round and fails if
+  the program does not print exactly what the round claims. A round with the wrong answer in
+  it would teach a falsehood with total confidence, so this is not optional.
+- **The program must be deterministic.** No unspecified evaluation order, no undefined
+  behaviour, nothing that depends on the platform in a way the browser toolchain would decide
+  differently — the round only works if there is one right answer. `i++ + ++i` is not a
+  prediction round; `7 / 2` is.
+
+Predictions are compared with the `lines` match mode, so edge whitespace is forgiven and the
+lines themselves are not. The round's program is compiled in the background while the player
+is still reading it, so locking in an answer reveals the result straight away.
+
 A `SourceRule` is how a mission insists on the technique it is teaching — "uses a
 range-based for loop", "no raw `delete`" — rather than accepting any program whose output
 happens to match. Patterns run against a copy of the source with comments and string bodies
@@ -248,6 +276,9 @@ blanked out, so a keyword inside a comment never satisfies or violates a rule.
   `scrolls-of-syntax:save-v1`. There is no account and nothing is uploaded.
 - **XP is earned, not farmed.** The award drops 10% per extra attempt and per hint revealed,
   capped at 30% each and floored at 40% of the mission's value — persistence always pays.
+- **Being wrong is allowed to be useful.** A prediction duel pays most of its XP whatever the
+  accuracy, because a player who guesses badly and then reads the explanation has learned more
+  than one who guessed safely. Only the bonus is withheld.
 - **Streaks reward mastery, not speed.** A streak counts consecutive missions cleared on the
   first submission with no hints; three in a row starts a multiplier that tops out at ×1.75. A
   boss clear extends a streak only when the hull held, and never breaks one — surviving a hard

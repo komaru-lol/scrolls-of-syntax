@@ -681,5 +681,133 @@ int main()
         ],
       },
     },
+    {
+      id: 'z06-duel',
+      title: 'The Precedence Engine',
+      lesson: 'Chapter 6 — prediction duel',
+      kind: 'predict',
+      xp: 130,
+      tagline: 'The Forge does exactly what you wrote. Four chances to prove you know what that was.',
+      briefing: `Operators are where C++ is least forgiving of a vague mental model, because the mistakes are invisible. Nothing here fails to compile. Everything here produces *a* number, and sometimes it is the wrong one.
+
+The four rounds cover the traps the Forge is built around: evaluation that stops early, an operator whose result depends on whether it is written before or after its operand, a compound assignment that quietly converts, and a remainder whose sign surprises people who learned modular arithmetic in a maths class.
+
+Predict first. The explanations will mean considerably more if you have committed to an answer.`,
+      objectives: [
+        'Predict which side of `&&` and `||` actually runs',
+        'Tell `i++` from `++i` by what each one evaluates to',
+        'Explain why a compound assignment can lose information',
+      ],
+      duel: {
+        opponent: 'The Precedence Engine',
+        premise: 'Four expressions, each doing precisely what it says and not what it looks like.',
+        rounds: [
+          {
+            id: 'z06-duel-r1',
+            code: `#include <iostream>
+
+bool probe(const char* label, bool value)
+{
+    std::cout << label;
+    return value;
+}
+
+int main()
+{
+    if (probe("A", false) && probe("B", true))
+    {
+        std::cout << "!";
+    }
+    std::cout << '\\n';
+
+    if (probe("C", true) || probe("D", false))
+    {
+        std::cout << "!";
+    }
+    std::cout << '\\n';
+
+    return 0;
+}
+`,
+            output: 'A\nC!\n',
+            trap: 'Short-circuit evaluation skips the second operand entirely',
+            explanation: `\`&&\` and \`||\` are **short-circuiting**: they evaluate the left operand, and only touch the right one if the answer is still in doubt.
+
+\`false && anything\` is false, so \`probe("B", ...)\` is never called and \`B\` is never printed. \`true || anything\` is true, so \`probe("D", ...)\` is never called either — but the condition is true, so the body runs and prints \`!\`.
+
+This is not an optimisation you can take or leave; it is guaranteed, and real code leans on it — \`if (p != nullptr && p->value > 0)\` is only safe because the right side does not run when \`p\` is null. It also means that putting a function call with a side effect on the right of \`&&\` is a way to write a bug that happens sometimes.`,
+            hint: 'Does `&&` need to look at its right operand when the left one is already false?',
+          },
+          {
+            id: 'z06-duel-r2',
+            code: `#include <iostream>
+
+int main()
+{
+    int i { 5 };
+
+    std::cout << i++ << '\\n';
+    std::cout << i << '\\n';
+    std::cout << ++i << '\\n';
+
+    return 0;
+}
+`,
+            output: '5\n6\n7\n',
+            trap: 'Post-increment evaluates to the old value',
+            explanation: `\`i++\` increments \`i\` **and evaluates to the value it had before**, so the first line prints 5 while \`i\` becomes 6. The second line confirms it.
+
+\`++i\` increments first and evaluates to the new value, so the third line prints 7. Both forms change \`i\` by one; they differ only in what the expression itself is worth.
+
+Each of these is a separate statement, which is what makes the result well defined. Writing something like \`i++ + ++i\` in one expression is a different matter entirely, and not a question with a reliable answer.`,
+          },
+          {
+            id: 'z06-duel-r3',
+            code: `#include <iostream>
+
+int main()
+{
+    int charge { 7 };
+    charge /= 2;
+    std::cout << charge << '\\n';
+
+    charge += 1.9;
+    std::cout << charge << '\\n';
+
+    return 0;
+}
+`,
+            output: '3\n4\n',
+            trap: 'A compound assignment converts back to the variable\'s type',
+            explanation: `\`charge /= 2\` is integer division — 7 becomes 3, and the remainder is gone.
+
+\`charge += 1.9\` is the interesting one. The addition really does happen in floating point: 3 + 1.9 is 4.9. But the result has to be stored back into an \`int\`, so it is truncated to 4. A compound assignment always converts back to the type of the left-hand side, and that conversion is implicit — no error, and often no warning.
+
+Written as \`charge = charge + 1.9;\` instead, the same truncation happens, and brace initialization would have refused it. That is exactly why the braces are worth preferring.`,
+            hint: 'The second line adds a `double` to an `int`. Where does the answer have to be put afterwards?',
+          },
+          {
+            id: 'z06-duel-r4',
+            code: `#include <iostream>
+
+int main()
+{
+    std::cout << -7 / 2 << '\\n';
+    std::cout << -7 % 2 << '\\n';
+
+    return 0;
+}
+`,
+            output: '-3\n-1\n',
+            trap: 'Integer division truncates toward zero, so the remainder takes the dividend\'s sign',
+            explanation: `C++ rounds integer division **toward zero**, not downward: \`-7 / 2\` is −3, not −4.
+
+The remainder then has to make the arithmetic work out, since \`(a / b) * b + a % b\` must equal \`a\`. With −3 × 2 = −6, the remainder has to be −1. So \`%\` in C++ follows the sign of the *dividend*, and \`-7 % 2\` is −1 rather than the +1 that mathematical modular arithmetic would give.
+
+This is why \`n % 2 == 1\` is a broken test for oddness when \`n\` can be negative — \`-7 % 2\` is −1, not 1. Use \`n % 2 != 0\`.`,
+          },
+        ],
+      },
+    },
   ],
 };

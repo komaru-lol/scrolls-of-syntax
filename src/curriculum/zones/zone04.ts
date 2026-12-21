@@ -859,6 +859,119 @@ int main()
       },
     },
     {
+      id: 'z04-duel',
+      title: 'The Vault Assayer',
+      lesson: 'Chapter 4 — prediction duel',
+      kind: 'predict',
+      xp: 130,
+      tagline: 'Four programs that are not lying to you. They are just not saying what you think.',
+      briefing: `Every round here is a place where a fundamental type behaves exactly as specified and not at all as expected.
+
+That combination is what makes these particular bugs expensive. Nothing crashes, nothing warns, and the output looks plausible — so the program ships and the wrong number travels downstream until something far away stops making sense.
+
+Predict each one before it runs. The rounds you get wrong are, precisely, the assumptions worth correcting now rather than at two in the morning six months from now.`,
+      objectives: [
+        'Predict what arithmetic on a `char` produces',
+        'Explain why a floating-point value can print as `0.3` and still not equal `0.3`',
+        'Recognise unsigned wraparound for what it is',
+      ],
+      duel: {
+        opponent: 'The Vault Assayer',
+        premise: 'Four readings from the Vault, every one of them technically correct.',
+        rounds: [
+          {
+            id: 'z04-duel-r1',
+            code: `#include <iostream>
+
+int main()
+{
+    char grade { 'A' };
+
+    std::cout << grade << '\\n';
+    std::cout << grade + 1 << '\\n';
+
+    return 0;
+}
+`,
+            output: 'A\n66\n',
+            trap: 'Arithmetic on a `char` promotes it to `int`',
+            explanation: `A \`char\` holds a small integer — \`'A'\` is 65 in ASCII — and \`std::cout\` has a special overload that prints it as a character. That is the first line.
+
+The moment you do arithmetic on it, though, the \`char\` is **integer-promoted** to \`int\`, so \`grade + 1\` is the \`int\` 66 and \`std::cout\` prints it as a number. To get \`'B'\` you have to convert the result back: \`static_cast<char>(grade + 1)\`.`,
+            hint: 'What is the *type* of `grade + 1`? `std::cout` prints a `char` and an `int` very differently.',
+          },
+          {
+            id: 'z04-duel-r2',
+            code: `#include <iostream>
+
+int main()
+{
+    double a { 0.1 };
+    double b { 0.2 };
+
+    std::cout << (a + b == 0.3) << '\\n';
+    std::cout << (a + b) << '\\n';
+
+    return 0;
+}
+`,
+            output: '0\n0.3\n',
+            trap: 'The printed value is not the stored value',
+            explanation: `This is the single most useful round in the duel, because the two lines appear to contradict each other.
+
+\`0.1\`, \`0.2\` and \`0.3\` cannot be represented exactly in binary floating point, so \`a + b\` comes out as 0.30000000000000004 — genuinely a different value from the nearest \`double\` to 0.3. The comparison is therefore \`false\`, and a \`bool\` prints as \`0\` unless you ask for \`std::boolalpha\`.
+
+The second line prints \`0.3\` anyway, because \`std::cout\` shows six significant digits by default and the difference is hiding in the seventeenth. **The output is a rounded view of the value, not the value.** Compare floating-point numbers by checking whether the difference is small enough, never with \`==\`.`,
+            hint: 'The two lines are both about the same sum. If they disagree, which one is telling you about the stored value?',
+          },
+          {
+            id: 'z04-duel-r3',
+            code: `#include <iostream>
+
+int main()
+{
+    std::cout << 10 / 3 << '\\n';
+    std::cout << 10 % 3 << '\\n';
+    std::cout << 10.0 / 3 << '\\n';
+
+    return 0;
+}
+`,
+            output: '3\n1\n3.33333\n',
+            trap: 'Six significant digits, not six decimal places',
+            explanation: `The first two lines are integer division and its remainder. The third is the one to watch: \`10.0 / 3\` is 3.3333… and the default stream precision is **six significant digits in total**, which leaves five after the point — \`3.33333\`, not \`3.333333\`.
+
+If it had been \`1.0 / 3\` you would have got \`0.333333\`: still six significant digits, but the leading zero is not one of them. Default output precision counts digits, not decimal places.`,
+          },
+          {
+            id: 'z04-duel-r4',
+            code: `#include <cstdint>
+#include <iostream>
+
+int main()
+{
+    std::uint32_t reserve { 0 };
+    reserve = reserve - 1;
+
+    std::cout << reserve << '\\n';
+    std::cout << (reserve < 0) << '\\n';
+
+    return 0;
+}
+`,
+            output: '4294967295\n0\n',
+            trap: 'Unsigned types wrap around instead of going negative',
+            explanation: `An unsigned type has no way to represent −1, so subtracting one from zero wraps around to the largest value it can hold: 2³² − 1, or 4294967295.
+
+The second line is the part that bites. \`reserve < 0\` is \`false\` — and it is *always* false, for every possible value of an unsigned variable, which is why compilers warn about that comparison. A loop written as \`for (std::uint32_t i { n }; i >= 0; --i)\` never ends.
+
+This is why plain \`int\` is the right default for ordinary counting, even for quantities that cannot logically be negative.`,
+            hint: 'What is the smallest value a `std::uint32_t` can hold? Where does it go when you subtract one from that?',
+          },
+        ],
+      },
+    },
+    {
       id: 'z04-boss',
       title: 'The Overflow Wraith',
       lesson: 'Chapter 4 — boss fight',

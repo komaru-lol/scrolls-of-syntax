@@ -46,11 +46,12 @@ await page.goto(URL_BASE, { waitUntil: 'networkidle' });
 console.log('Compiling every reference solution — this takes several minutes.');
 
 const report = await page.evaluate(async () => {
-  const [{ ALL_CHALLENGES }, { compiler }, { gradeChallenge }] = await Promise.all([
-    import('/src/curriculum/index.ts'),
-    import('/src/engine/compiler.ts'),
-    import('/src/engine/grading.ts'),
-  ]);
+  const [{ ALL_CHALLENGES, ALL_PREDICT_ROUNDS }, { compiler }, { gradeChallenge }] =
+    await Promise.all([
+      import('/src/curriculum/index.ts'),
+      import('/src/engine/compiler.ts'),
+      import('/src/engine/grading.ts'),
+    ]);
 
   // Every challenge in the game, boss phases included.
   const entries = ALL_CHALLENGES;
@@ -109,14 +110,52 @@ const report = await page.evaluate(async () => {
     checked += 1;
   }
 
-  return { checked, total: entries.length, failures };
+  // A prediction round declares what its program prints. If that is wrong, the
+  // mission teaches a falsehood with complete confidence, so it is checked the
+  // same way: run the program and compare byte for byte.
+  for (const entry of ALL_PREDICT_ROUNDS) {
+    const label = { id: entry.key, zone: entry.zoneId, title: entry.label };
+    try {
+      const result = await compiler.run({
+        source: entry.round.code,
+        stdin: entry.round.stdin === undefined ? undefined : `${entry.round.stdin}\n`,
+      });
+      if (!result.ok) {
+        failures.push({
+          ...label,
+          kind: 'predict-build',
+          detail:
+            (result.diagnostics ?? []).map((d) => `${d.line ?? '?'}: ${d.message}`).join('\n') ||
+            result.stderr?.slice(0, 800),
+        });
+      } else if (result.stdout !== entry.round.output) {
+        failures.push({
+          ...label,
+          kind: 'predict-output',
+          tests: [
+            {
+              name: 'declared output',
+              expected: entry.round.output,
+              actual: result.stdout,
+              reason: 'The round claims an output the program does not produce.',
+            },
+          ],
+        });
+      }
+    } catch (error) {
+      failures.push({ ...label, kind: 'error', detail: String(error) });
+    }
+    checked += 1;
+  }
+
+  return { checked, total: entries.length + ALL_PREDICT_ROUNDS.length, failures };
 });
 
 await browser.close();
 
 writeFileSync(REPORT, `${JSON.stringify(report, null, 2)}\n`);
 
-console.log(`\nChecked ${report.checked}/${report.total} challenges (boss phases included).`);
+console.log(`\nChecked ${report.checked}/${report.total} challenges and prediction rounds.`);
 console.log(`Failures: ${report.failures.length}  (full report: ${REPORT})`);
 
 for (const failure of report.failures) {

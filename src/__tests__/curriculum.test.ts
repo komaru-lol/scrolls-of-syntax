@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_CHALLENGES, ALL_MISSIONS, CURRICULUM, missionIndex, zoneIndex } from '@/curriculum';
+import {
+  ALL_CHALLENGES,
+  ALL_MISSIONS,
+  ALL_PREDICT_ROUNDS,
+  CURRICULUM,
+  missionIndex,
+  zoneIndex,
+} from '@/curriculum';
 import { checkSourceRules } from '@/engine/grading';
 import { mainTakesArguments } from '@/engine/harness';
 
@@ -255,6 +262,56 @@ describe('boss fights', () => {
     for (const mission of bosses) {
       expect(mission.briefing.toLowerCase(), mission.id).toContain('hull');
       expect(mission.briefing.toLowerCase(), mission.id).toContain('hint');
+    }
+  });
+});
+
+describe('prediction duels', () => {
+  const duels = ALL_MISSIONS.filter((m) => m.kind === 'predict');
+
+  it('exist, and only on missions declared as duels', () => {
+    expect(duels.length).toBeGreaterThan(0);
+    for (const mission of ALL_MISSIONS) {
+      expect(Boolean(mission.duel), mission.id).toBe(mission.kind === 'predict');
+    }
+  });
+
+  it('has an opponent, a premise and several rounds', () => {
+    for (const mission of duels) {
+      const duel = mission.duel!;
+      expect(duel.opponent.length, mission.id).toBeGreaterThan(0);
+      expect(duel.premise.length, mission.id).toBeGreaterThan(20);
+      expect(duel.rounds.length, mission.id).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('gives every round a unique id across the whole game', () => {
+    const ids = ALL_PREDICT_ROUNDS.map((entry) => entry.key);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('gives every round a program, an output, a trap and an explanation', () => {
+    for (const { key, round } of ALL_PREDICT_ROUNDS) {
+      expect(round.code, key).toMatch(/int\s+main\s*\(/);
+      // An empty expected output would make any blank prediction correct.
+      expect(round.output.length, key).toBeGreaterThan(0);
+      expect(round.trap.length, key).toBeGreaterThan(10);
+      expect(round.explanation.length, key).toBeGreaterThan(80);
+    }
+  });
+
+  it('declares an output that ends in a newline', () => {
+    // Every round's program ends its last line, so a prediction typed without a
+    // trailing newline still matches under line comparison.
+    for (const { key, round } of ALL_PREDICT_ROUNDS) {
+      expect(round.output.endsWith('\n'), key).toBe(true);
+    }
+  });
+
+  it('has balanced code fences and backticks in explanations', () => {
+    for (const { key, round } of ALL_PREDICT_ROUNDS) {
+      const outsideFences = round.explanation.replace(/```[\s\S]*?```/g, '');
+      expect((outsideFences.match(/`/g) ?? []).length % 2, key).toBe(0);
     }
   });
 });

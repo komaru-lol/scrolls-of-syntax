@@ -130,6 +130,11 @@ export function useChallengeRunner(onCompile: (success: boolean) => void) {
     [fail, onCompile],
   );
 
+  /**
+   * A single run, with no grading. Returns the result as well as storing it,
+   * because the prediction duel needs the stdout itself rather than just a
+   * pass/fail.
+   */
   const runOnce = useCallback(
     async (code: string, stdin: string) => {
       setBusy(true);
@@ -153,10 +158,16 @@ export function useChallengeRunner(onCompile: (success: boolean) => void) {
           durationMs: Math.round(result.durationMs),
           grade: null,
         });
-        return result.ok;
+        return {
+          ok: result.ok,
+          stdout: result.stdout,
+          stderr: result.stderr,
+          exitCode: result.exitCode,
+          timedOut: result.timedOut,
+        };
       } catch (error) {
         fail(error);
-        return false;
+        return { ok: false, stdout: '', stderr: String(error), exitCode: 1, timedOut: false };
       } finally {
         setBusy(false);
       }

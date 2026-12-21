@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Mission, Zone } from '@/curriculum/types';
 import { useGameStore } from '@/state/gameStore';
-import type { BossOutcome } from '@/state/progression';
+import type { BossOutcome, DuelOutcome } from '@/state/progression';
 import { Markdown } from './Markdown';
 import { ConceptCheck } from './ConceptCheck';
 import { CodeChallengeView } from './CodeChallengeView';
 import { BossFightView } from './BossFightView';
+import { PredictionDuelView } from './PredictionDuelView';
 
 export interface MissionViewProps {
   zone: Zone;
@@ -29,6 +30,7 @@ const KIND_LABEL: Record<Mission['kind'], string> = {
   code: 'Code challenge',
   briefing: 'Briefing',
   boss: 'Boss fight',
+  predict: 'Prediction duel',
 };
 
 export function MissionView({
@@ -45,6 +47,7 @@ export function MissionView({
   const saveDraft = useGameStore((s) => s.saveDraft);
   const completeMission = useGameStore((s) => s.completeMission);
   const completeBoss = useGameStore((s) => s.completeBoss);
+  const completeDuel = useGameStore((s) => s.completeDuel);
   const registerCompile = useGameStore((s) => s.registerCompile);
 
   const alreadySolved = Boolean(record);
@@ -87,6 +90,14 @@ export function MissionView({
       if (!result.alreadyComplete) onReward(result);
     },
     [completeBoss, mission.id, onReward],
+  );
+
+  const handleDuelFinished = useCallback(
+    (outcome: DuelOutcome) => {
+      const result = completeDuel(mission.id, outcome);
+      if (!result.alreadyComplete) onReward(result);
+    },
+    [completeDuel, mission.id, onReward],
   );
 
   const handleBriefingComplete = useCallback(() => {
@@ -193,6 +204,14 @@ export function MissionView({
               onCompile={registerCompile}
               drafts={drafts}
               onSaveDraft={saveDraft}
+            />
+          ) : mission.kind === 'predict' && mission.duel ? (
+            <PredictionDuelView
+              key={mission.id}
+              duel={mission.duel}
+              alreadySolved={alreadySolved}
+              onFinished={handleDuelFinished}
+              onCompile={registerCompile}
             />
           ) : mission.kind === 'concept' && mission.questions ? (
             <ConceptCheck
