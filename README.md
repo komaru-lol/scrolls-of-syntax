@@ -10,9 +10,10 @@ explanation for every answer) and **Code Challenges**, where you write C++ in an
 editor and it is compiled by a real **clang** — in a Web Worker, on your machine, with no
 server anywhere.
 
-- **142 missions** across **20 zones** — 67 hands-on code challenges, **5 boss fights** that
-  close a zone under a clock, and **4 prediction duels** where you say what a program prints
-  before a real clang is allowed to answer
+- **144 missions** across **20 zones** — 67 hands-on code challenges, **5 boss fights** that
+  close a zone under a clock, **4 prediction duels** where you say what a program prints before
+  a real clang is allowed to answer, and **2 memory walks** that step through a running
+  program's stack and heap
 - **Real compilation**: clang + wasm-ld + libc++ running as WebAssembly, offline after the
   first load
 - **Plain-language errors**: compiler diagnostics are translated into something a beginner
@@ -125,8 +126,9 @@ once the previous one is 70% complete.
 | Chapter 18 | Iterators and Algorithms | The Algorithm Spire | 6 |
 | Chapter 19+ | Dynamic memory, operator overloading, inheritance, virtual functions, smart pointers, move semantics, `std::optional` | The Core Sanctum | 8 |
 
-Zones 1 to 5 end in a **boss fight**. Zones 1, 4, 6 and 8 also carry a **prediction duel**,
-placed where that chapter's misconceptions are thickest. The rest will follow the same pattern.
+Zones 1 to 5 end in a **boss fight**. Zones 1, 4, 6 and 8 carry a **prediction duel**, placed
+where that chapter's misconceptions are thickest, and zones 12 and 19 carry a **memory walk**.
+The rest will follow the same pattern.
 
 ---
 
@@ -189,6 +191,7 @@ src/
   engine/              everything that touches the compiler
     compiler.ts        worker lifecycle, queue, build + run pipeline, watchdog
     harness.ts         the appended _start entry point
+    memview.ts         the prepended self-reporting header, and its trace parser
     diagnostics.ts     clang / wasm-ld output → plain language
     importAudit.ts     undefined-symbol detection from the wasm import table
     grading.ts         output comparison, source rules, challenge grading
@@ -263,6 +266,38 @@ Predictions are compared with the `lines` match mode, so edge whitespace is forg
 lines themselves are not. The round's program is compiled in the background while the player
 is still reading it, so locking in an answer reveals the result straight away.
 
+### Adding a memory walk
+
+A walk is a mission with `kind: 'memory'` and a `walk` field: a program, one `step` per
+snapshot it emits, and concept questions at the end.
+
+The diagram is **not** drawn from a description someone wrote. The walk's program is compiled
+with `engine/memview.ts`'s header in front of it and run in the browser, and it reports its own
+stack and heap as it goes — so every address and value on screen is one the running program
+produced. The vocabulary is small and stays visible in the listing, because "this program is
+instrumented to describe itself" is an honest thing for a lesson to show:
+
+```cpp
+MV_FRAME("main")                   // which frame the following variables are in
+MV_WATCH(x, "int")                 // start reporting a variable
+MV_DROP(x)                         // stop — it is about to go out of scope
+MV_NEW(p, sizeof(int), "new int")  // record a heap block
+MV_DELETE(p)                       // mark it freed
+MV_SNAPSHOT("what just happened")  // emit the whole picture, once
+```
+
+Three rules worth knowing:
+
+- **Drop before returning.** A watched variable is read at every later snapshot, so one
+  belonging to a function that has returned would be read off a dead stack frame. A unit test
+  checks that every helper drops as many locals as it watches.
+- **A freed block is never read back.** Showing a value after `delete` would mean committing
+  the exact undefined behaviour the lesson warns about, so the block is drawn empty instead.
+- **Source order is not execution order.** A helper defined above `main` has its snapshots
+  written first and reached last, so the unit tests only check that the steps and the
+  snapshots are the same *set*. `verify:curriculum` runs each walk and checks the order against
+  the real trace, which is the only place it can be known.
+
 A `SourceRule` is how a mission insists on the technique it is teaching — "uses a
 range-based for loop", "no raw `delete`" — rather than accepting any program whose output
 happens to match. Patterns run against a copy of the source with comments and string bodies
@@ -276,6 +311,10 @@ blanked out, so a keyword inside a comment never satisfies or violates a rule.
   `scrolls-of-syntax:save-v1`. There is no account and nothing is uploaded.
 - **XP is earned, not farmed.** The award drops 10% per extra attempt and per hint revealed,
   capped at 30% each and floored at 40% of the mission's value — persistence always pays.
+- **A diagram has to be true.** The memory walks draw what the program reported about itself,
+  not what someone believed about it. That costs a compile before the first box appears, and it
+  is worth it: a hand-drawn diagram of memory is exactly the sort of thing that is subtly wrong
+  and never checked again.
 - **Being wrong is allowed to be useful.** A prediction duel pays most of its XP whatever the
   accuracy, because a player who guesses badly and then reads the explanation has learned more
   than one who guessed safely. Only the bonus is withheld.
